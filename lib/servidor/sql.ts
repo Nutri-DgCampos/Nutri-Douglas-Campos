@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from "pg";
-import type { Consulta, ErroConsulta, Resultado } from "@/lib/consulta";
+import type { Consulta, ErroConsulta, Resultado } from "../consulta.ts";
 
 // Transforma uma Consulta em SQL parametrizado.
 // Nomes de tabelas e colunas só entram no SQL depois de conferidos contra o

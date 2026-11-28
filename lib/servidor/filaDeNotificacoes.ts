@@ -1,6 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import webpush from "web-push";
-import { banco } from "./banco";
+import { janelaAberta, lerChaveDoLembrete, momentoNoBrasil } from "../lembretesRelatorio.ts";
+import { banco } from "./banco.ts";
+
+// Relógio e envio injetáveis (testes com relógio controlado e provedor
+// simulado; SPEC Quatro lembretes, 24/11/2026). Em produção: agora e web-push.
+export type Dispositivo = { id: string; endpoint: string; p256dh: string; auth_key: string };
+export type OpcoesDaFila = {
+  agora?: () => Date;
+  enviar?: (dispositivo: Dispositivo, mensagem: string) => Promise<unknown>;
+};
 
 // Fila de notificações (avisos no celular do paciente).
 //
@@ -133,20 +142,21 @@ async function removerDispositivoExpirado(
 }
 
 async function enviarPushParaDispositivos(
-  dispositivos: {
-    id: string;
-    endpoint: string;
-    p256dh: string;
-    auth_key: string;
-  }[],
-  mensagem: string
+  dispositivos: Dispositivo[],
+  mensagem: string,
+  enviar: (dispositivo: Dispositivo, mensagem: string) => Promise<unknown>,
+  // Lembrete do relatório: antes de cada aparelho seguinte, confere se o
+  // relatório continua sem resposta (com a resposta gravada, não inicia
+  // novos envios; o que já saiu não volta).
+  aindaValido: () => Promise<boolean> = async () => true
 ) {
   let enviados = 0;
   const erros: string[] = [];
 
-  for (const dispositivo of dispositivos) {
+  for (const [indice, dispositivo] of dispositivos.entries()) {
+    if (indice > 0 && !(await aindaValido().catch(() => false))) break;
     try {
-      await enviarPushParaDispositivo(dispositivo, mensagem);
+      await enviar(dispositivo, mensagem);
       enviados++;
     } catch (erro) {
       const statusCode =
@@ -190,7 +200,11 @@ async function enviarPushParaDispositivos(
   };
 }
 
-export async function processarUma(): Promise<NextResponse> {
+export async function processarUma(opcoes: OpcoesDaFila = {}): Promise<NextResponse> {
+  const agora = opcoes.agora ?? (() => new Date());
+  const enviar = opcoes.enviar ?? enviarPushParaDispositivo;
+  let aindaValido: (() => Promise<boolean>) | undefined;
+
   const notificacoesInterrompidas =
     await consultarNotificacoesInterrompidas();
 
@@ -225,14 +239,14 @@ export async function processarUma(): Promise<NextResponse> {
   if (notificacao.notification_type === "lembrete_relatorio") {
     const identificador = String(notificacao.dedup_key ?? "");
 
-    const correspondencia = identificador.match(
-      /^relatorio:([0-9a-f-]{36}):(\d{4}-\d{2}-\d{2}):(segunda|terca)$/i
-    );
+    // Quatro oportunidades (lib/lembretesRelatorio.ts); "segunda" e "terca"
+    // são as chaves de antes, ainda reconhecidas.
+    const correspondencia = lerChaveDoLembrete(identificador);
 
     if (
     !correspondencia ||
     !notificacao.reference_id ||
-    correspondencia[1].toLowerCase() !==
+    correspondencia.cicloId !==
       String(notificacao.reference_id).toLowerCase()
   ) {
     console.error(
@@ -271,35 +285,11 @@ export async function processarUma(): Promise<NextResponse> {
     });
   }
 
-    const [, cicloId, segundaPrevista] = correspondencia;
+    const { cicloId, segunda: segundaPrevista, oportunidade } = correspondencia;
 
-      const tipoLembrete = correspondencia[3];
-
-    const horarioBrasil = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Sao_Paulo",
-      weekday: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(new Date());
-
-    const obterHorario = (tipo: string) =>
-      horarioBrasil.find((parte) => parte.type === tipo)?.value ?? "";
-
-    const diaSemana = obterHorario("weekday");
-    const hora = Number(obterHorario("hour"));
-    const minuto = Number(obterHorario("minute"));
-    const minutosDoDia = hora * 60 + minuto;
-
-    const horarioValido =
-      (tipoLembrete === "segunda" &&
-        diaSemana === "Mon" &&
-        minutosDoDia >= 9 * 60 &&
-        minutosDoDia < 10 * 60) ||
-      (tipoLembrete === "terca" &&
-        diaSemana === "Tue" &&
-        minutosDoDia >= 18 * 60 &&
-        minutosDoDia < 19 * 60);
+    // Só dentro da janela da própria oportunidade (do horário, inclusive, até
+    // uma hora depois, exclusive): expirou, cancela, sem recuperar depois.
+    const horarioValido = janelaAberta(oportunidade, agora());
 
     if (!horarioValido) {
       const { data: cancelada, error: erroCancelamento } =
@@ -333,34 +323,7 @@ export async function processarUma(): Promise<NextResponse> {
       });
     }
 
-      const partesHoje = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/Sao_Paulo",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).formatToParts(new Date());
-
-    const obterParteHoje = (tipo: string) =>
-      partesHoje.find((parte) => parte.type === tipo)?.value ?? "";
-
-    const hojeBrasil = [
-      obterParteHoje("year"),
-      obterParteHoje("month"),
-      obterParteHoje("day"),
-    ].join("-");
-
-    const dataSegundaAtual = new Date(`${hojeBrasil}T12:00:00Z`);
-
-    const diasDesdeSegunda =
-      (dataSegundaAtual.getUTCDay() + 6) % 7;
-
-    dataSegundaAtual.setUTCDate(
-      dataSegundaAtual.getUTCDate() - diasDesdeSegunda
-    );
-
-    const segundaAtual = dataSegundaAtual
-      .toISOString()
-      .slice(0, 10);
+    const segundaAtual = momentoNoBrasil(agora()).segunda;
 
     if (segundaPrevista !== segundaAtual) {
       const { data: cancelada, error: erroCancelamento } =
@@ -434,21 +397,7 @@ export async function processarUma(): Promise<NextResponse> {
     );
   }
 
-    const partesDataBrasil = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Sao_Paulo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-
-  const obterParteData = (tipo: string) =>
-    partesDataBrasil.find((parte) => parte.type === tipo)?.value ?? "";
-
-  const dataAtualBrasil = [
-    obterParteData("year"),
-    obterParteData("month"),
-    obterParteData("day"),
-  ].join("-");
+  const dataAtualBrasil = momentoNoBrasil(agora()).hoje;
 
     const cicloInvalido =
       !ciclo ||
@@ -509,6 +458,16 @@ export async function processarUma(): Promise<NextResponse> {
       { status: 500 }
     );
   }
+
+    aindaValido = async () => {
+      const { data, error } = await banco
+        .from("patient_reports")
+        .select("id")
+        .eq("cycle_id", cicloId)
+        .eq("scheduled_week_start", segundaPrevista)
+        .limit(1);
+      return !error && (data?.length ?? 0) === 0;
+    };
 
     if ((relatorios?.length ?? 0) > 0) {
       const { error: erroCancelamento } = await banco
@@ -584,7 +543,7 @@ export async function processarUma(): Promise<NextResponse> {
       });
     }
 
-    configurarWebPush();
+    if (!opcoes.enviar) configurarWebPush();
 
     const mensagem = montarMensagemPush(notificacao);
 
@@ -592,7 +551,9 @@ export async function processarUma(): Promise<NextResponse> {
 
     const resultado = await enviarPushParaDispositivos(
     dispositivos,
-    mensagem
+    mensagem,
+    enviar,
+    aindaValido
   );
 
     const sucesso = resultado.enviados > 0;
@@ -656,12 +617,12 @@ export async function processarUma(): Promise<NextResponse> {
 
 // Processa até "limite" notificações seguidas, parando quando a fila esvazia
 // ou quando um envio falha no servidor (o agendador tenta de novo depois).
-export async function processarFila(limite = 50) {
+export async function processarFila(limite = 50, opcoes: OpcoesDaFila = {}) {
   let processadas = 0;
   let enviadas = 0;
 
   for (let i = 0; i < limite; i++) {
-    const resposta = await processarUma();
+    const resposta = await processarUma(opcoes);
     const corpo = await resposta.json().catch(() => ({}));
 
     if (corpo?.message === "Nenhuma notificação pendente.") break;

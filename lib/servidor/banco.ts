@@ -1,6 +1,6 @@
 import { Pool } from "pg";
-import { Construtor, type Resultado } from "@/lib/consulta";
-import { converterErro, executarConsulta } from "./sql";
+import { Construtor, type Resultado } from "../consulta.ts";
+import { converterErro, executarConsulta } from "./sql.ts";
 
 // Acesso ao banco pelo servidor, sem filtro de permissões.
 // Usar somente em rotas de API que já conferiram quem está chamando.
