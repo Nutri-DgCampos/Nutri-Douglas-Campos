@@ -1,5 +1,7 @@
 import { obterPool } from "./banco";
 
+const UUID_DO_AVISO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // Sino de avisos do profissional (histórico em notificacoes_profissionais).
 // O estado de leitura é por conta, no servidor: vale em todos os aparelhos.
 // Só abrir o conteúdo pelo aviso marca como lido (abrir o sino não marca).
@@ -32,18 +34,40 @@ export async function avisosDoUsuario(usuarioId: string, limite = 30) {
   return { avisos: lista.rows, naoLidos: contagem.rows[0].n };
 }
 
-// Marca o aviso como lido (só se for do próprio usuário) e devolve o destino.
-export async function abrirAviso(usuarioId: string, id: string) {
-  const r = await obterPool().query<{ destino: string }>(
+// Marca só este aviso como lido, se for do próprio usuário. Idempotente: o
+// primeiro horário de leitura nunca muda. Não toca na pendência de origem,
+// em outros avisos nem na fila de push. null: aviso inexistente ou de outra
+// conta (mesma resposta para os dois casos).
+async function marcarLido(usuarioId: string, id: string) {
+  const r = await obterPool().query<{ id: string; lido_em: string; destino: string }>(
     `update public.notificacoes_profissionais
         set lido_em = coalesce(lido_em, now())
       where id = $1 and usuario_id = $2
-      returning destino`,
+      returning id, lido_em, destino`,
     [id, usuarioId]
   );
-  const destino = r.rows[0]?.destino;
+  return r.rows[0] ?? null;
+}
+
+// "Abrir": marca o aviso como lido e devolve o destino.
+export async function abrirAviso(usuarioId: string, id: string) {
+  const destino = (await marcarLido(usuarioId, id))?.destino;
   // Só caminhos internos.
   return destino && destino.startsWith("/") && !destino.startsWith("//") ? destino : null;
+}
+
+// "Marcar como visto" no sino (SPEC 24/11/2026): mesma leitura do "Abrir",
+// sem consultar nem abrir o destino. Devolve o estado confirmado do aviso e
+// a contagem atual de não lidos da conta inteira.
+export async function marcarAvisoComoVisto(usuarioId: string, id: string) {
+  if (!UUID_DO_AVISO.test(id)) return null;
+  const aviso = await marcarLido(usuarioId, id);
+  if (!aviso) return null;
+  const contagem = await obterPool().query<{ n: number }>(
+    "select count(*)::int as n from public.notificacoes_profissionais where usuario_id = $1 and lido_em is null",
+    [usuarioId]
+  );
+  return { aviso: { id: aviso.id, lido_em: aviso.lido_em }, naoLidos: contagem.rows[0].n };
 }
 
 // Nome curto do aparelho a partir do navegador, para a lista em Configurações.

@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { OverlayPanel } from "primereact/overlaypanel";
+import { avisar } from "@/lib/avisos";
 
 type Aviso = { id: string; tipo: string; titulo: string; corpo: string; quantidade: number; criada_em: string; lido_em: string | null };
+type Dados = { avisos: Aviso[]; naoLidos: number };
 
 const ICONE: Record<string, string> = {
   anamnese: "pi-file-edit",
@@ -23,37 +25,197 @@ function quando(iso: string) {
   return new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-// Sino de avisos do nutricionista: histórico e contador de não lidos. Abrir o
-// sino não marca nada como lido; clicar em um aviso abre o conteúdo e marca
-// só aquele (em /avisos/[id]). O estado vem do servidor e vale em todos os
-// aparelhos; a contagem é atualizada a cada minuto e ao voltar para a janela.
+// ---------------------------------------------------------------------------
+// Estado compartilhado pelas variantes do sino (barra e menu ficam montadas
+// juntas): uma consulta só, e o que uma marca a outra mostra na hora. O
+// servidor é a fonte da contagem (todos os não lidos da conta, não só os 30
+// da lista).
+
+type Estado = { dados: Dados | null; marcando: ReadonlySet<string>; anuncio: string };
+const INICIAL: Estado = { dados: null, marcando: new Set(), anuncio: "" };
+let estado = INICIAL;
+const ouvintes = new Set<() => void>();
+function definir(parcial: Partial<Estado>) {
+  estado = { ...estado, ...parcial };
+  ouvintes.forEach((ouvinte) => ouvinte());
+}
+const comItem = (conjunto: ReadonlySet<string>, id: string, presente: boolean) => {
+  const novo = new Set(conjunto);
+  if (presente) novo.add(id);
+  else novo.delete(id);
+  return novo;
+};
+
+// Respostas fora de ordem não voltam o estado: vale só a consulta mais nova,
+// e uma consulta que saiu antes de uma marcação confirmada é refeita.
+let ultimaConsulta = 0;
+let consultaAplicada = 0;
+let geracao = 0;
+
+function atualizar(): Promise<boolean> {
+  const consulta = ++ultimaConsulta;
+  const geracaoDaConsulta = geracao;
+  return fetch("/api/avisos", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((dados: Dados) => {
+      if (consulta < consultaAplicada) return true;
+      if (geracaoDaConsulta !== geracao) return atualizar();
+      consultaAplicada = consulta;
+      definir({ dados });
+      return true;
+    })
+    .catch(() => false);
+}
+
+// Atualização periódica e ao voltar para a janela, uma vez para todas as variantes.
+let parar: (() => void) | null = null;
+function assinar(ouvinte: () => void) {
+  ouvintes.add(ouvinte);
+  if (!parar) {
+    void atualizar();
+    const intervalo = setInterval(atualizar, 60_000);
+    const aoFocar = () => void atualizar();
+    window.addEventListener("focus", aoFocar);
+    parar = () => {
+      clearInterval(intervalo);
+      window.removeEventListener("focus", aoFocar);
+    };
+  }
+  return () => {
+    ouvintes.delete(ouvinte);
+    if (!ouvintes.size && parar) {
+      parar();
+      parar = null;
+    }
+  };
+}
+
+// "Marcar como visto": grava a leitura só deste aviso, sem abrir o destino.
+// Recusa do servidor: nada mudou. Resultado incerto (rede ou erro interno):
+// confere no servidor antes de mostrar como visto.
+async function marcarComoVisto(id: string): Promise<boolean> {
+  if (estado.marcando.has(id)) return false;
+  definir({ marcando: comItem(estado.marcando, id, true), anuncio: "" });
+  let status = 0;
+  try {
+    const r = await fetch(`/api/avisos/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "marcar_como_visto" }),
+    });
+    status = r.status;
+    if (r.ok) {
+      const confirmado: { aviso: { id: string; lido_em: string }; naoLidos: number } = await r.json();
+      geracao += 1;
+      const dados = estado.dados && {
+        avisos: estado.dados.avisos.map((a) => (a.id === id ? { ...a, lido_em: confirmado.aviso.lido_em } : a)),
+        naoLidos: confirmado.naoLidos,
+      };
+      definir({ dados, marcando: comItem(estado.marcando, id, false), anuncio: "Aviso marcado como visto." });
+      return true;
+    }
+  } catch {
+    // Sem resposta: resultado incerto.
+  }
+
+  if (status >= 400 && status < 500) {
+    definir({ marcando: comItem(estado.marcando, id, false) });
+    if (status === 404) void atualizar();
+    avisar(status === 404 ? "Este aviso não está mais disponível." : "Não foi possível marcar como visto. Tente de novo.", "error");
+    return false;
+  }
+
+  const conferiu = await atualizar();
+  definir({ marcando: comItem(estado.marcando, id, false) });
+  if (conferiu && estado.dados?.avisos.find((a) => a.id === id)?.lido_em) {
+    definir({ anuncio: "Aviso marcado como visto." });
+    return true;
+  }
+  if (conferiu) {
+    avisar("Não foi possível marcar como visto. Tente de novo.", "error");
+  } else {
+    avisar("Não foi possível confirmar a marcação agora. A lista será conferida de novo em instantes.", "warn");
+    setTimeout(() => void atualizar(), 5_000);
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+
+function ItemDoAviso({ aviso, marcando }: { aviso: Aviso; marcando: boolean }) {
+  const abrir = useRef<HTMLAnchorElement>(null);
+  const lido = Boolean(aviso.lido_em);
+
+  async function marcar(evento: React.MouseEvent) {
+    evento.stopPropagation();
+    // O botão some ao concluir: o foco fica no "Abrir" do mesmo aviso.
+    if (await marcarComoVisto(aviso.id)) abrir.current?.focus();
+  }
+
+  return (
+    <li className={`rounded-lg px-2 py-2.5 ${lido ? "" : "bg-primary-50/60"}`}>
+      {/* O conteúdo continua abrindo o aviso com o mouse; pelo teclado, o "Abrir" abaixo. */}
+      <a href={`/avisos/${aviso.id}`} tabIndex={-1} className="flex items-start gap-3 rounded hover:bg-primary-50">
+        <i className={`pi ${ICONE[aviso.tipo] ?? "pi-bell"} mt-1 text-primary-700`} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className={`block truncate text-sm ${lido ? "text-gray-700" : "font-bold text-gray-900"}`}>{aviso.titulo}</span>
+          <span className="block text-sm text-gray-600">{aviso.corpo}</span>
+          <span className="block text-xs text-gray-500">{quando(aviso.criada_em)}</span>
+        </span>
+        {lido ? null : (
+          <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-red-600">
+            <span className="sr-only">Não lida</span>
+          </span>
+        )}
+      </a>
+      <div className="flex flex-wrap items-center gap-x-4 pl-7">
+        <a
+          ref={abrir}
+          href={`/avisos/${aviso.id}`}
+          aria-label={`Abrir: ${aviso.titulo}`}
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary-700 hover:underline"
+        >
+          Abrir <i className="pi pi-arrow-right text-xs" aria-hidden />
+        </a>
+        {lido ? (
+          <span className="inline-flex min-h-11 items-center gap-1 text-sm text-gray-600">
+            <i className="pi pi-check text-xs" aria-hidden />
+            Visto
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={marcar}
+            disabled={marcando}
+            aria-busy={marcando}
+            aria-label={`Marcar como visto: ${aviso.titulo}`}
+            className="inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-semibold text-gray-700 hover:bg-gray-100 disabled:cursor-wait disabled:opacity-70"
+          >
+            <i className={`pi ${marcando ? "pi-spin pi-spinner" : "pi-eye"} text-xs`} aria-hidden />
+            {marcando ? "Marcando..." : "Marcar como visto"}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+// Sino de avisos do profissional: histórico e contador de não lidos. Abrir o
+// sino não marca nada. Em cada aviso: "Abrir" (marca só aquele e leva ao
+// conteúdo, em /avisos/[id]) ou "Marcar como visto" (marca só aquele e fica
+// no painel). O estado vem do servidor e vale em todos os aparelhos; a lista
+// é atualizada a cada minuto e ao voltar para a janela.
 export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" }) {
   const painel = useRef<OverlayPanel>(null);
-  const [dados, setDados] = useState<{ avisos: Aviso[]; naoLidos: number } | null>(null);
-
-  const atualizar = useCallback(() => {
-    fetch("/api/avisos", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => d && setDados(d))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    atualizar();
-    const intervalo = setInterval(atualizar, 60_000);
-    window.addEventListener("focus", atualizar);
-    return () => {
-      clearInterval(intervalo);
-      window.removeEventListener("focus", atualizar);
-    };
-  }, [atualizar]);
+  const { dados, marcando, anuncio } = useSyncExternalStore(assinar, () => estado, () => INICIAL);
 
   const naoLidos = dados?.naoLidos ?? 0;
   const contador = naoLidos > 99 ? "99+" : String(naoLidos);
   const rotulo = naoLidos ? `Notificações, ${naoLidos} não ${naoLidos === 1 ? "lida" : "lidas"}` : "Notificações";
 
   function abrir(evento: React.MouseEvent) {
-    atualizar();
+    void atualizar();
+    definir({ anuncio: "" });
     painel.current?.toggle(evento);
   }
 
@@ -93,6 +255,9 @@ export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" 
             Configurar
           </Link>
         </div>
+        <p className="sr-only" role="status" aria-live="polite">
+          {anuncio}
+        </p>
         {!dados ? (
           <p className="py-4 text-sm text-gray-500">Carregando...</p>
         ) : dados.avisos.length === 0 ? (
@@ -100,20 +265,7 @@ export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" 
         ) : (
           <ul className="-mx-2 max-h-[60vh] overflow-y-auto">
             {dados.avisos.map((aviso) => (
-              <li key={aviso.id}>
-                <a
-                  href={`/avisos/${aviso.id}`}
-                  className={`flex items-start gap-3 rounded-lg px-2 py-2.5 hover:bg-primary-50 ${aviso.lido_em ? "" : "bg-primary-50/60"}`}
-                >
-                  <i className={`pi ${ICONE[aviso.tipo] ?? "pi-bell"} mt-1 text-primary-700`} aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className={`block truncate text-sm ${aviso.lido_em ? "text-gray-700" : "font-bold text-gray-900"}`}>{aviso.titulo}</span>
-                    <span className="block text-sm text-gray-600">{aviso.corpo}</span>
-                    <span className="block text-xs text-gray-500">{quando(aviso.criada_em)}</span>
-                  </span>
-                  {aviso.lido_em ? null : <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-red-600" aria-label="Não lida" />}
-                </a>
-              </li>
+              <ItemDoAviso key={aviso.id} aviso={aviso} marcando={marcando.has(aviso.id)} />
             ))}
           </ul>
         )}
