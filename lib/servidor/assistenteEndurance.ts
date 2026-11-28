@@ -1,7 +1,8 @@
 import { DIAS } from "@/lib/treino";
 import { FASES, TIPOS, validarPlanoEndurance, type ModalidadeEndurance, type PlanoEndurance } from "@/lib/treinoEndurance";
+import { INSTRUCOES_DA_ANAMNESE, blocoDaAnamnese, type AnamneseDoPedido } from "./anamneseDoTreino";
 import { obterPool } from "./banco";
-import { clienteDaIa, iaSimulada, modeloDoAssistente, registrarUsoDaIa, situacaoDoLimite } from "./ia";
+import { clienteDaIa, iaSimulada, modeloDoAssistente, registrarEntradaSimulada, registrarUsoDaIa, situacaoDoLimite } from "./ia";
 import type { ProfissionalDeTreino } from "./treinoAcesso";
 import type { ConteudoParaIa } from "./treinos";
 import { zonasDoAluno } from "./treinoZonas";
@@ -75,12 +76,19 @@ function esquema(modalidade: ModalidadeEndurance) {
 
 type Bruto = { titulo: string; fase: string; avisos: string[]; semanas: unknown[] };
 
-function simulado(modalidade: ModalidadeEndurance): Bruto {
+// Simulação (testes): os avisos dependem da anamnese recebida (SPEC 24/11,
+// critério 17); com "sem impacto"/"evitar corrida longa" o longo some.
+function simulado(modalidade: ModalidadeEndurance, anamnese: AnamneseDoPedido = { incluida: false }): Bruto {
   const corrida = modalidade === "corrida";
-  return {
+  const texto = anamnese.incluida ? anamnese.texto : "";
+  const semLongo = /sem impacto|evitar (corrida|treino|pedal) longo|evitar longos?/i.test(texto);
+  const avisos = ["Sugestão simulada (testes). Confira as zonas e a disponibilidade do aluno antes de enviar."];
+  avisos.push(anamnese.incluida ? `Anamnese considerada (${texto.split("\n").length} linha(s)).` : "Anamnese não incluída neste pedido: confirme lesões e limitações.");
+  if (semLongo) avisos.push("Restrição da anamnese respeitada: sem sessão longa. Confirme os detalhes antes de enviar.");
+  const base: Bruto = {
     titulo: corrida ? "Ciclo base (sugestão simulada)" : "Ciclo de endurance (sugestão simulada)",
     fase: "Base",
-    avisos: ["Sugestão simulada (testes). Confira as zonas e a disponibilidade do aluno antes de enviar."],
+    avisos,
     semanas: [
       {
         sessoes: [
@@ -90,20 +98,32 @@ function simulado(modalidade: ModalidadeEndurance): Bruto {
       },
     ],
   };
+  if (semLongo) base.semanas = [{ sessoes: (base.semanas[0] as { sessoes: { tipo: string }[] }).sessoes.filter((s) => s.tipo !== "Longo") }];
+  return base;
 }
 
-async function pedir(modalidade: ModalidadeEndurance, conteudo: ConteudoParaIa[], registro: { usuarioId: string; pacienteId: string }, recurso: "assistente_treino" | "importacao_treino") {
+async function pedir(
+  modalidade: ModalidadeEndurance,
+  conteudo: ConteudoParaIa[],
+  registro: { usuarioId: string; pacienteId: string; detalhes?: Record<string, unknown> | null },
+  recurso: "assistente_treino" | "importacao_treino",
+  anamnese?: AnamneseDoPedido
+) {
+  // Regras da anamnese só no auxílio (a importação só organiza o texto).
+  const regras = recurso === "assistente_treino" ? `${instrucoes(modalidade)}\n\n${INSTRUCOES_DA_ANAMNESE}` : instrucoes(modalidade);
   if (iaSimulada()) {
+    const textos = conteudo.flatMap((c) => (c.type === "input_text" ? [c.text] : []));
+    await registrarEntradaSimulada(recurso, [regras, ...textos].join("\n\n"));
     await registrarUsoDaIa({ recurso, modelo: "simulada", ...registro });
     if (process.env.IA_SIMULADA_FALHA === "1") throw new Error("Falha simulada da IA.");
-    return simulado(modalidade);
+    return simulado(modalidade, anamnese);
   }
   const modelo = modeloDoAssistente();
   try {
     const resposta = await clienteDaIa().responses.create(
       {
         model: modelo,
-        input: [{ role: "user", content: [{ type: "input_text", text: instrucoes(modalidade) }, ...conteudo] }],
+        input: [{ role: "user", content: [{ type: "input_text", text: regras }, ...conteudo] }],
         text: { format: { type: "json_schema", name: "planilha", strict: true, schema: esquema(modalidade) as unknown as Record<string, unknown> } },
       },
       { timeout: 110_000, maxRetries: 0 }
@@ -124,13 +144,24 @@ function limpar(bruto: Bruto, modalidade: ModalidadeEndurance, inicio: string | 
   return v.plano;
 }
 
+export function idadeEmAnos(nascimento: string | null) {
+  if (!nascimento) return null;
+  const n = new Date(nascimento);
+  const hoje = new Date();
+  let anos = hoje.getFullYear() - n.getFullYear();
+  if (hoje < new Date(hoje.getFullYear(), n.getMonth(), n.getDate())) anos--;
+  return anos >= 0 && anos < 120 ? anos : null;
+}
+
 export type SugestaoEndurance = { titulo: string; plano: PlanoEndurance; avisos: string[] };
 
 export async function sugerirEndurance(
   profissional: ProfissionalDeTreino,
   programa: { patient_id: string; titulo: string; objetivo: string; plano: PlanoEndurance },
   modalidade: ModalidadeEndurance,
-  pedido: string
+  pedido: string,
+  anamnese: AnamneseDoPedido = { incluida: false },
+  detalhes: Record<string, unknown> | null = null
 ): Promise<{ ok: true; sugestao: SugestaoEndurance } | { ok: false; erro: string; status: number }> {
   const limite = await situacaoDoLimite();
   if (limite.restantes <= 0) return { ok: false, erro: "Limite diário de pedidos à IA atingido. Tente amanhã.", status: 429 };
@@ -141,15 +172,24 @@ export async function sugerirEndurance(
   const contexto = [
     `Pedido do profissional: ${pedido}`,
     `Título atual: ${programa.titulo || "(sem título)"}; objetivo: ${programa.objetivo || "não informado"}.`,
-    `Aluno: nascimento ${aluno.rows[0]?.birth_date ?? "não informado"}; sexo ${aluno.rows[0]?.sex ?? "não informado"}.`,
+    // Idade, e não a data de nascimento (contexto sem identificação direta).
+    `Aluno: ${idadeEmAnos(aluno.rows[0]?.birth_date ?? null) ?? "idade não informada"} anos; sexo ${aluno.rows[0]?.sex ?? "não informado"}.`,
+    blocoDaAnamnese(anamnese),
     `Zonas do aluno (JSON): ${JSON.stringify({ fc: zonas.fc, ritmo: zonas.ritmo, ftp: zonas.ftp, potencia: zonas.potencia })}`,
     `Planilha atual (JSON): ${JSON.stringify(programa.plano)}`,
   ].join("\n\n");
   let bruto: Bruto;
   try {
-    bruto = await pedir(modalidade, [{ type: "input_text", text: contexto }], { usuarioId: profissional.usuarioId, pacienteId: programa.patient_id }, "assistente_treino");
+    bruto = await pedir(
+      modalidade,
+      [{ type: "input_text", text: contexto }],
+      { usuarioId: profissional.usuarioId, pacienteId: programa.patient_id, detalhes },
+      "assistente_treino",
+      anamnese
+    );
   } catch (erro) {
-    console.error("Erro no auxílio da IA (corrida/ciclismo):", erro);
+    // Sem o conteúdo do pedido no log (dados de saúde).
+    console.error("Erro no auxílio da IA (corrida/ciclismo):", erro instanceof Error ? erro.message : "erro desconhecido");
     return { ok: false, erro: "Não foi possível falar com a IA agora. Tente de novo.", status: 502 };
   }
   const plano = limpar(bruto, modalidade, programa.plano.ciclo.inicio);

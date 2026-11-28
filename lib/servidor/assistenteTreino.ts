@@ -1,7 +1,8 @@
 import { DIAS, GRUPOS, OUTROS_GRUPOS, type PlanoDeTreino } from "@/lib/treino";
 import { validarPlanoDoEditor } from "@/lib/treinoEditor";
+import { INSTRUCOES_DA_ANAMNESE, blocoDaAnamnese, type AnamneseDoPedido } from "./anamneseDoTreino";
 import { obterPool } from "./banco";
-import { clienteDaIa, iaSimulada, modeloDoAssistente, registrarUsoDaIa, situacaoDoLimite } from "./ia";
+import { clienteDaIa, iaSimulada, modeloDoAssistente, registrarEntradaSimulada, registrarUsoDaIa, situacaoDoLimite } from "./ia";
 import { academiaDoAluno } from "./treinoBiblioteca";
 import type { ProfissionalDeTreino } from "./treinoAcesso";
 import { lerPrograma } from "./treinoPrescricoes";
@@ -11,8 +12,9 @@ import { lerPrograma } from "./treinoPrescricoes";
 // mostra os avisos e só aplica no rascunho quando o profissional aceita.
 //
 // A IA recebe só dados do Treino: objetivo e título do programa, idade e
-// sexo, academia e equipamentos, a biblioteca e o rascunho atual. Nada da
-// Nutrição. A anamnese do treino entra quando existir (etapa T6).
+// sexo, academia e equipamentos, a biblioteca, o rascunho atual e, quando o
+// profissional marca e revisa, a anamnese do Treino (SPEC 24/11/2026, regra
+// em anamneseDoTreino.ts). Nada da Nutrição.
 
 const INSTRUCOES = `
 Você ajuda um profissional de educação física a montar um treino de musculação no editor do sistema.
@@ -30,6 +32,8 @@ Regras:
 - avisos: liste os dados que faltaram para um treino mais seguro (ex.: lesões, experiência, disponibilidade) e qualquer cuidado que o profissional deva conferir antes de enviar. Lista vazia se não houver.
 - titulo: título do programa.
 Escreva em português do Brasil.
+
+${INSTRUCOES_DA_ANAMNESE}
 `.trim();
 
 const ESQUEMA = {
@@ -108,10 +112,46 @@ async function ligarABiblioteca(plano: PlanoDeTreino) {
   };
 }
 
+// Resposta simulada (IA_SIMULADA=1, só testes). Depende do que a IA
+// receberia: sem isso o teste não comprova que a anamnese chegou (SPEC,
+// critério 17). Não é teste de qualidade do modelo.
+function simulacao(titulo: string, anamnese: AnamneseDoPedido) {
+  const texto = anamnese.incluida ? anamnese.texto : "";
+  const semAcimaDaCabeca = /acima da cabe[cç]a/i.test(texto);
+  const avisos = ["Sugestão simulada (testes)."];
+  if (!anamnese.incluida) avisos.push("Anamnese não incluída neste pedido: confirme lesões, limitações e experiência do aluno.");
+  else avisos.push(`Anamnese considerada (${texto.split("\n").length} linha(s)).`);
+  if (semAcimaDaCabeca) avisos.push("Restrição da anamnese respeitada: sem movimentos acima da cabeça. Confirme os detalhes da lesão antes de enviar.");
+  else if (/les[aã]o|dor|cirurgia/i.test(texto)) avisos.push("Lesão citada sem detalhes suficientes: confirme a orientação com o aluno antes de enviar.");
+  const exercicio = (nome: string, grupo: string, series: number) => ({ nome, grupo, series, repeticoes: 8, repeticoes_max: 12, descanso_segundos: 90, observacao: null });
+  return {
+    titulo: titulo || "Treino sugerido",
+    avisos,
+    dias: [
+      {
+        dia: "seg",
+        titulo: "Treino A - Membros inferiores",
+        exercicios: [exercicio("Agachamento livre", "Quadríceps", 4), exercicio("Mesa flexora", "Isquiotibiais", 3)],
+      },
+      {
+        dia: "qua",
+        titulo: "Treino B - Membros superiores",
+        exercicios: [
+          exercicio("Supino reto com halteres", "Peito", 4),
+          exercicio("Puxada frontal", "Costas", 4),
+          ...(semAcimaDaCabeca ? [] : [exercicio("Desenvolvimento com halteres", "Ombros", 3)]),
+        ],
+      },
+    ],
+  };
+}
+
 export async function sugerirTreino(
   profissional: ProfissionalDeTreino,
   programaId: string,
-  pedido: string
+  pedido: string,
+  anamnese: AnamneseDoPedido = { incluida: false },
+  detalhes: Record<string, unknown> | null = null
 ): Promise<{ ok: true; sugestao: SugestaoDaIa } | { ok: false; erro: string; status: number }> {
   const programa = await lerPrograma(profissional, programaId);
   if (!programa) return { ok: false, erro: "Treino não encontrado.", status: 404 };
@@ -126,45 +166,26 @@ export async function sugerirTreino(
     ),
   ]);
   const dados = aluno.rows[0];
-  const registro = { usuarioId: profissional.usuarioId, pacienteId: programa.patient_id };
+  const registro = { usuarioId: profissional.usuarioId, pacienteId: programa.patient_id, detalhes };
+  const contexto = [
+    `Pedido do profissional: ${pedido}`,
+    `Título atual: ${programa.titulo || "(sem título)"}`,
+    `Objetivo do treino: ${programa.objetivo || "não informado"}`,
+    `Aluno: ${idade(dados?.birth_date ?? null) ?? "idade não informada"} anos; sexo: ${dados?.sex ?? "não informado"}.`,
+    blocoDaAnamnese(anamnese),
+    `Academia: ${academia ? `${academia.nome}${academia.domestica ? " (em casa)" : ""}; equipamentos: ${academia.equipamentos.join(", ") || "nenhum cadastrado"}` : "não informada"}.`,
+    `Biblioteca (nome | grupo | equipamentos):\n${biblioteca.rows.map((b) => `${b.nome} | ${b.grupo} | ${b.equipamentos.join(", ") || "peso corporal"}`).join("\n")}`,
+    `Rascunho atual (JSON): ${JSON.stringify(programa.plano)}`,
+  ].join("\n\n");
 
   let bruto: { titulo: string; dias: unknown[]; avisos: string[] };
   if (iaSimulada()) {
+    await registrarEntradaSimulada("assistente_treino", `${INSTRUCOES}\n\n${contexto}`);
     await registrarUsoDaIa({ recurso: "assistente_treino", modelo: "simulada", ...registro });
     if (process.env.IA_SIMULADA_FALHA === "1") return { ok: false, erro: "Não foi possível falar com a IA agora. Tente de novo.", status: 502 };
-    bruto = {
-      titulo: programa.titulo || "Treino sugerido",
-      avisos: ["Sugestão simulada (testes). Confira lesões e experiência do aluno antes de enviar."],
-      dias: [
-        {
-          dia: "seg",
-          titulo: "Treino A - Membros inferiores",
-          exercicios: [
-            { nome: "Agachamento livre", grupo: "Quadríceps", series: 4, repeticoes: 8, repeticoes_max: 12, descanso_segundos: 90, observacao: null },
-            { nome: "Mesa flexora", grupo: "Isquiotibiais", series: 3, repeticoes: 10, repeticoes_max: 15, descanso_segundos: 60, observacao: null },
-          ],
-        },
-        {
-          dia: "qua",
-          titulo: "Treino B - Membros superiores",
-          exercicios: [
-            { nome: "Supino reto com halteres", grupo: "Peito", series: 4, repeticoes: 8, repeticoes_max: 12, descanso_segundos: 90, observacao: null },
-            { nome: "Puxada frontal", grupo: "Costas", series: 4, repeticoes: 8, repeticoes_max: 12, descanso_segundos: 90, observacao: null },
-          ],
-        },
-      ],
-    };
+    bruto = simulacao(programa.titulo, anamnese);
   } else {
     const modelo = modeloDoAssistente();
-    const contexto = [
-      `Pedido do profissional: ${pedido}`,
-      `Título atual: ${programa.titulo || "(sem título)"}`,
-      `Objetivo do treino: ${programa.objetivo || "não informado"}`,
-      `Aluno: ${idade(dados?.birth_date ?? null) ?? "idade não informada"} anos; sexo: ${dados?.sex ?? "não informado"}.`,
-      `Academia: ${academia ? `${academia.nome}${academia.domestica ? " (em casa)" : ""}; equipamentos: ${academia.equipamentos.join(", ") || "nenhum cadastrado"}` : "não informada"}.`,
-      `Biblioteca (nome | grupo | equipamentos):\n${biblioteca.rows.map((b) => `${b.nome} | ${b.grupo} | ${b.equipamentos.join(", ") || "peso corporal"}`).join("\n")}`,
-      `Rascunho atual (JSON): ${JSON.stringify(programa.plano)}`,
-    ].join("\n\n");
     try {
       const resposta = await clienteDaIa().responses.create(
         {
@@ -177,7 +198,8 @@ export async function sugerirTreino(
       await registrarUsoDaIa({ recurso: "assistente_treino", modelo, uso: resposta.usage, ...registro });
       bruto = JSON.parse(resposta.output_text);
     } catch (erro) {
-      console.error("Erro no auxílio da IA do treino:", erro);
+      // Sem o conteúdo do pedido no log (dados de saúde).
+      console.error("Erro no auxílio da IA do treino:", erro instanceof Error ? erro.message : "erro desconhecido");
       await registrarUsoDaIa({ recurso: "assistente_treino", modelo, sucesso: false, ...registro });
       return { ok: false, erro: "Não foi possível falar com a IA agora. Tente de novo.", status: 502 };
     }

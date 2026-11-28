@@ -110,7 +110,7 @@ export function textoDoPaciente(c: ContextoDoPaciente) {
 
 const PERGUNTA_DE_CONTEXTO =
   /alerg|intoler|restri|prefer|gosta|avers|evita|n[aã]o come|vegetar|vegan|religi|cel[ií]ac|lactose|gl[uú]ten|consome|h[aá]bito|suplement|patolog|doen[cç]a|diagn[oó]stic|medica/i;
-const PERGUNTA_IDENTIFICADORA =
+export const PERGUNTA_IDENTIFICADORA =
   /nome|cpf|\brg\b|telefone|celular|whats|e-?mail|endere[cç]o|\bcep\b|bairro|cidade|nascimento|instagram|contato|respons[aá]vel|emerg[eê]ncia/i;
 
 function semAcento(texto: string) {
@@ -120,7 +120,8 @@ function semAcento(texto: string) {
 const VARIANTES: Record<string, string> = { a: "[aáàâãä]", e: "[eéèêë]", i: "[iíìîï]", o: "[oóòôõö]", u: "[uúùûü]", c: "[cç]", n: "[nñ]" };
 
 // Tira do texto o nome do paciente e dados de contato que ele tenha escrito.
-export function semIdentificacao(texto: string, nome: string) {
+// marcador: o que entra no lugar do nome (o Treino também tira o do autor).
+export function semIdentificacao(texto: string, nome: string, marcador = "[paciente]") {
   let resultado = texto
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[e-mail]")
     .replace(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g, "[documento]")
@@ -132,7 +133,7 @@ export function semIdentificacao(texto: string, nome: string) {
   for (const parte of new Set(partes)) {
     // Cada letra aceita as versões acentuadas ("Jose" também pega "José").
     const padrao = [...parte].map((l) => VARIANTES[l] ?? l).join("");
-    resultado = resultado.replace(new RegExp(`(?<!\\p{L})${padrao}(?!\\p{L})`, "giu"), "[paciente]");
+    resultado = resultado.replace(new RegExp(`(?<!\\p{L})${padrao}(?!\\p{L})`, "giu"), marcador);
   }
   return resultado;
 }

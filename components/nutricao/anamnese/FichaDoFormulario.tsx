@@ -310,14 +310,15 @@ export default function FichaDoFormulario({
               className="w-full"
             />
           </label>
-          {treino ? null : (
+          {/* No Treino (SPEC 24/11/2026, seção 12): estrela do editor de treinos. */}
           <label className="block">
             <span className="mb-1 flex items-center gap-2 font-semibold text-gray-900">
               <i className="pi pi-star-fill text-amber-500" aria-hidden /> Lembrete importante da anamnese
             </span>
             <span className="mb-1 block text-xs text-gray-500">
-              Aparece só para você, na estrela do editor de dietas (vale o último lembrete atualizado). Nunca vai para o PDF nem
-              para o paciente.
+              {treino
+                ? "Aparece só para você, na estrela do editor de treinos. Não aparece para o aluno nem no PDF."
+                : "Aparece só para você, na estrela do editor de dietas (vale o último lembrete atualizado). Nunca vai para o PDF nem para o paciente."}
             </span>
             <InputTextarea
               aria-label="Lembrete importante da anamnese"
@@ -334,7 +335,6 @@ export default function FichaDoFormulario({
               maxLength={2000}
             />
           </label>
-          )}
         </section>
       ) : null}
 

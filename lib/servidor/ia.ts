@@ -43,11 +43,13 @@ export async function registrarUsoDaIa(registro: {
   sucesso?: boolean;
   pacienteId?: string | null;
   usuarioId?: string | null;
+  // Metadados do pedido (identificadores e marcações; nunca conteúdo de saúde).
+  detalhes?: Record<string, unknown> | null;
 }) {
   try {
     await obterPool().query(
-      `insert into public.ia_uso (recurso, modelo, tokens_entrada, tokens_saida, sucesso, patient_id, usuario_id)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
+      `insert into public.ia_uso (recurso, modelo, tokens_entrada, tokens_saida, sucesso, patient_id, usuario_id, detalhes)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         registro.recurso,
         registro.modelo,
@@ -56,12 +58,24 @@ export async function registrarUsoDaIa(registro: {
         registro.sucesso ?? true,
         registro.pacienteId ?? null,
         registro.usuarioId ?? null,
+        registro.detalhes ? JSON.stringify(registro.detalhes) : null,
       ]
     );
   } catch (erro) {
     // O registro nunca impede o recurso de funcionar.
     console.error("Erro ao registrar uso da IA:", erro);
   }
+}
+
+// Só testes (IA_SIMULADA=1, fora de produção): guarda o texto que iria ao
+// provedor num arquivo local (IA_SIMULADA_REGISTRO), para o teste conferir o
+// que a IA receberia. Nunca roda em produção.
+export async function registrarEntradaSimulada(recurso: RecursoDaIa, texto: string) {
+  const arquivo = process.env.IA_SIMULADA_REGISTRO;
+  if (!iaSimulada() || !arquivo) return;
+  const { appendFile } = await import("node:fs/promises");
+  await appendFile(arquivo, `${JSON.stringify({ recurso, em: new Date().toISOString(), texto })}
+`, "utf8");
 }
 
 // Pedidos de hoje (Brasília) que contam para o limite.

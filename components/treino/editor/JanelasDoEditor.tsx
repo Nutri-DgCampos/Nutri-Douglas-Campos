@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "primereact/button";
 import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
@@ -11,6 +11,7 @@ import { MultiSelect } from "primereact/multiselect";
 import { Message } from "primereact/message";
 import { DIAS, GRUPOS, OUTROS_GRUPOS, textoDasRepeticoes, type DetalhesAvancados, type Exercicio, type Grupo, type PlanoDeTreino } from "@/lib/treino";
 import { TECNICAS, VIDEO_YOUTUBE, equipamentosQueFaltam } from "@/lib/treinoEditor";
+import { pedirConfirmacao } from "@/lib/avisos";
 import type { ItemDaBiblioteca } from "./SessaoDoEditor";
 
 const DETALHES_VAZIOS: DetalhesAvancados = { cadencia: null, rpe: null, rir: null, aquecimento: null, tecnica: null, secundarios: [], notas: null };
@@ -461,34 +462,97 @@ export function JanelaSalvarModelo({
 
 export type Sugestao<P = PlanoDeTreino> = { titulo: string; plano: P; avisos: string[] };
 
-// Auxílio da IA: o pedido volta como sugestão; só entra no rascunho se o
-// profissional aceitar. Nunca envia ao aluno.
-export function JanelaIa<P = PlanoDeTreino>({
-  aberta,
-  programaId,
-  antesDePedir,
-  onFechar,
-  onAplicar,
-  resumo = (p) => <ResumoDoPlano plano={p as PlanoDeTreino} />,
-  exemplo = "Ex.: Monte um treino ABC de hipertrofia para 3 dias por semana, com 5 exercícios por sessão.",
-}: {
+// Anamnese do Treino elegível (SPEC Consulta da anamnese pela IA de treino).
+type FonteDaAnamnese = { id: string; revisao: string; titulo: string; data: string; situacao: string; autor: string | null; contexto: string; excedeLimite: boolean };
+type Previa = { disponivel: boolean; limite: { restantes: number; limite: number }; limiteDoContexto: number; basico: string[]; anamnese: FonteDaAnamnese | null; falhaNaAnamnese: boolean };
+type ContextoUsado = { pedido: string; anamnese: { incluida: false } | { incluida: true; titulo: string; data: string; situacao: string; textoEnviado: string | null } };
+
+type PropsDaJanelaIa<P> = {
   aberta: boolean;
   programaId: string;
   antesDePedir: () => Promise<boolean>;
+  // Revisão do rascunho gravado (o servidor confere antes de pedir).
+  revisao: () => number;
   onFechar: () => void;
   onAplicar: (s: Sugestao<P>, modo: "substituir" | "acrescentar") => void;
   resumo?: (plano: P) => React.ReactNode;
   exemplo?: string;
-}) {
+};
+
+const dataBr = (iso: string) => iso.split("-").reverse().join("/");
+
+// Auxílio da IA: o pedido volta como sugestão; só entra no rascunho se o
+// profissional aceitar. Nunca envia ao aluno. Cada abertura é uma sessão
+// nova (a inclusão da anamnese começa desmarcada e a fonte é consultada de
+// novo).
+export function JanelaIa<P = PlanoDeTreino>(props: PropsDaJanelaIa<P>) {
+  return (
+    <Dialog header="Auxílio da IA" visible={props.aberta} onHide={props.onFechar} className="w-full max-w-2xl" modal>
+      {props.aberta ? <ConteudoDaIa<P> key={props.programaId} {...props} /> : null}
+    </Dialog>
+  );
+}
+
+function ConteudoDaIa<P>({
+  programaId,
+  antesDePedir,
+  revisao,
+  onFechar,
+  onAplicar,
+  resumo = (p) => <ResumoDoPlano plano={p as PlanoDeTreino} />,
+  exemplo = "Ex.: Monte um treino ABC de hipertrofia para 3 dias por semana, com 5 exercícios por sessão.",
+}: PropsDaJanelaIa<P>) {
+  const [previa, setPrevia] = useState<Previa | "falha" | null>(null);
+  const [fonte, setFonte] = useState<FonteDaAnamnese | null>(null);
+  const [incluir, setIncluir] = useState(false);
+  const [texto, setTexto] = useState("");
+  // undefined: sem conflito; null: a ficha deixou de estar disponível.
+  const [novaFonte, setNovaFonte] = useState<FonteDaAnamnese | null | undefined>(undefined);
   const [pedido, setPedido] = useState("");
   const [pedindo, setPedindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [sugestao, setSugestao] = useState<Sugestao<P> | null>(null);
+  const [resultado, setResultado] = useState<{ sugestao: Sugestao<P>; contexto: ContextoUsado | null } | null>(null);
 
-  function fechar() {
+  const carregar = useCallback(() => {
+    fetch(`/api/treino/programas/${programaId}/ia`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d: Previa) => {
+        setPrevia(d);
+        setFonte(d.anamnese);
+        setTexto(d.anamnese?.contexto ?? "");
+      })
+      .catch(() => setPrevia("falha"));
+  }, [programaId]);
+
+  useEffect(() => {
+    carregar();
+  }, [carregar]);
+
+  function consultarDeNovo() {
+    setPrevia(null);
+    carregar();
+  }
+
+  const limiteDoContexto = previa && previa !== "falha" ? previa.limiteDoContexto : 4000;
+  const tamanho = texto.trim().length;
+  const editado = Boolean(fonte) && texto !== fonte?.contexto;
+  const textoInvalido = incluir && (tamanho === 0 || tamanho > limiteDoContexto);
+
+  // A anamnese mudou entre a prévia e o pedido: o texto revisado fica até o
+  // profissional decidir trocar.
+  async function usarNovaFonte() {
+    if (
+      novaFonte &&
+      editado &&
+      !(await pedirConfirmacao("Substituir o texto que você revisou pelo conteúdo atual da anamnese?", { aceitar: "Substituir", rejeitar: "Manter meu texto" }))
+    ) {
+      return;
+    }
+    setFonte(novaFonte ?? null);
+    setTexto(novaFonte?.contexto ?? "");
+    if (!novaFonte) setIncluir(false);
+    setNovaFonte(undefined);
     setErro(null);
-    setSugestao(null);
-    onFechar();
   }
 
   async function pedir() {
@@ -500,63 +564,172 @@ export function JanelaIa<P = PlanoDeTreino>({
       setErro("Não foi possível gravar o rascunho antes do pedido.");
       return;
     }
+    // Desmarcada: nenhum texto da ficha sai do navegador.
+    const anamnese = incluir && fonte ? { incluir: true, id: fonte.id, revisao: fonte.revisao, contextoRevisado: texto } : { incluir: false };
     const r = await fetch(`/api/treino/programas/${programaId}/ia`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pedido }),
+      body: JSON.stringify({ pedido, revisao: revisao(), anamnese }),
     }).catch(() => null);
     const corpo = await r?.json().catch(() => null);
     setPedindo(false);
     if (!r?.ok) {
+      if (corpo?.codigo === "anamnese_mudou") setNovaFonte(corpo.anamnese ?? null);
       setErro(corpo?.erro ?? "Sem conexão. Tente de novo.");
       return;
     }
-    setSugestao(corpo.sugestao);
+    setResultado({ sugestao: corpo.sugestao, contexto: corpo.contexto ?? null });
+  }
+
+  if (resultado) {
+    const { sugestao, contexto } = resultado;
+    const usada = contexto?.anamnese;
+    return (
+      <div className="space-y-3">
+        <p className="font-semibold text-gray-900">{sugestao.titulo}</p>
+        <p className={`rounded-lg px-3 py-2 text-sm ${usada?.incluida ? "bg-primary-50 text-primary-900" : "bg-gray-100 text-gray-700"}`} role="status">
+          {usada?.incluida ? (
+            <>
+              <i className="pi pi-check-circle mr-1" aria-hidden />
+              <strong>Anamnese incluída</strong>: {usada.titulo}, {dataBr(usada.data)} ({usada.situacao}).
+              {usada.textoEnviado ? " O texto foi ajustado para retirar dados de identificação antes do envio." : null}
+            </>
+          ) : (
+            <>
+              <i className="pi pi-info-circle mr-1" aria-hidden />
+              <strong>Anamnese não incluída</strong> neste pedido.
+            </>
+          )}
+        </p>
+        {usada?.incluida && usada.textoEnviado ? (
+          <details className="text-sm text-gray-600">
+            <summary className="cursor-pointer">Texto da anamnese que foi para a IA</summary>
+            <p className="mt-1 whitespace-pre-wrap rounded bg-gray-50 p-2">{usada.textoEnviado}</p>
+          </details>
+        ) : null}
+        {sugestao.avisos.length ? (
+          <div className="rounded-xl border border-atencao-100 bg-atencao-50 p-3 text-sm text-atencao-700">
+            <p className="font-semibold">Confira antes de enviar</p>
+            <ul className="mt-1 list-disc pl-5">
+              {sugestao.avisos.map((a, i) => (
+                <li key={i}>{a}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {resumo(sugestao.plano)}
+        <p className="text-xs text-gray-500">Sugestão para sua revisão: não tem validação clínica e só entra no rascunho se você aceitar.</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" label="Descartar" text onClick={() => setResultado(null)} />
+          <Button
+            type="button"
+            label="Acrescentar às sessões"
+            outlined
+            onClick={() => {
+              onAplicar(sugestao, "acrescentar");
+              onFechar();
+            }}
+          />
+          <Button
+            type="button"
+            label="Substituir o rascunho"
+            icon="pi pi-check"
+            onClick={() => {
+              onAplicar(sugestao, "substituir");
+              onFechar();
+            }}
+          />
+        </div>
+      </div>
+    );
   }
 
   return (
-    <Dialog header="Auxílio da IA" visible={aberta} onHide={fechar} className="w-full max-w-2xl" modal>
-      {!sugestao ? (
-        <div className="space-y-3">
-          <p className="text-sm text-gray-600">
-            Peça um treino completo do zero ou um ajuste no rascunho. A IA usa o objetivo, a idade, o sexo, a academia e a biblioteca. A sugestão só entra no rascunho se você aceitar, e nada vai ao aluno sem o seu envio.
-          </p>
-          <InputTextarea
-            value={pedido}
-            onChange={(e) => setPedido(e.target.value)}
-            rows={4}
-            maxLength={2000}
-            className="w-full"
-            aria-label="Pedido para a IA"
-            placeholder={exemplo}
-          />
-          {erro ? <Message severity="error" text={erro} className="w-full justify-start" /> : null}
-          <div className="flex justify-end gap-2">
-            <Button type="button" label="Cancelar" text onClick={fechar} />
-            <Button type="button" label="Pedir sugestão" icon="pi pi-sparkles" loading={pedindo} disabled={pedido.trim().length < 3} onClick={pedir} />
+    <div className="space-y-3">
+      <p className="text-sm text-gray-600">
+        Peça um treino completo do zero ou um ajuste no rascunho. A sugestão só entra no rascunho se você aceitar, e nada vai ao aluno sem o seu envio.
+      </p>
+
+      <section className="rounded-xl border border-gray-200 p-3" aria-label="O que vai para a IA">
+        <h3 className="font-semibold text-gray-900">O que vai para a IA</h3>
+        {previa === null ? (
+          <p className="mt-1 text-sm text-gray-500">Carregando...</p>
+        ) : previa === "falha" ? (
+          <div className="mt-1 text-sm text-gray-700" role="status">
+            <p>Não foi possível carregar o que vai para a IA (dados básicos e anamnese).</p>
+            <Button type="button" label="Tentar de novo" icon="pi pi-refresh" size="small" text className="!px-0" onClick={consultarDeNovo} />
           </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <p className="font-semibold text-gray-900">{sugestao.titulo}</p>
-          {sugestao.avisos.length ? (
-            <div className="rounded-xl border border-atencao-100 bg-atencao-50 p-3 text-sm text-atencao-700">
-              <p className="font-semibold">Confira antes de enviar</p>
-              <ul className="mt-1 list-disc pl-5">
-                {sugestao.avisos.map((a, i) => (
-                  <li key={i}>{a}</li>
-                ))}
-              </ul>
+        ) : (
+          <>
+            <ul className="mt-1 list-disc pl-5 text-sm text-gray-700">
+              {previa.basico.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+            <div className="mt-3 border-t border-gray-100 pt-3">
+              {previa.falhaNaAnamnese && !fonte ? (
+                <div className="text-sm text-atencao-700" role="status">
+                  <p>Não foi possível consultar a anamnese de treino agora. Se pedir assim, a sugestão sai sem ela.</p>
+                  <Button type="button" label="Consultar de novo" icon="pi pi-refresh" size="small" text className="!px-0" onClick={consultarDeNovo} />
+                </div>
+              ) : !fonte ? (
+                <p className="text-sm text-gray-600">
+                  Não encontramos anamnese de treino com respostas disponível para este aluno. A IA trabalha sem esses dados e não deve presumir que o
+                  aluno não tem lesões.
+                </p>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-800">
+                    <i className="pi pi-file-edit mr-1 text-primary-700" aria-hidden />
+                    <strong>{fonte.titulo}</strong> · {dataBr(fonte.data)} · {fonte.situacao}
+                    {fonte.autor ? ` · ${fonte.autor}` : ""}
+                  </p>
+                  <label className="mt-2 flex items-center gap-2 text-sm font-semibold text-gray-900">
+                    <input type="checkbox" checked={incluir} onChange={(e) => setIncluir(e.target.checked)} className="h-4 w-4" />
+                    Incluir dados da anamnese de treino
+                  </label>
+                  {incluir ? (
+                    <div className="mt-2">
+                      <label htmlFor={`anamnese-ia-${programaId}`} className="block text-sm font-semibold text-gray-900">
+                        Dados da anamnese enviados à IA
+                      </label>
+                      <p className="text-xs text-gray-500">Revise lesões, dores, cirurgias, restrições e disponibilidade. Alterar este texto não modifica a ficha original.</p>
+                      <InputTextarea id={`anamnese-ia-${programaId}`} value={texto} onChange={(e) => setTexto(e.target.value)} rows={7} className="mt-1 w-full text-sm" />
+                      <p className={`text-right text-xs ${tamanho > limiteDoContexto || tamanho === 0 ? "font-semibold text-red-700" : "text-gray-500"}`} aria-live="polite">
+                        {tamanho} / {limiteDoContexto} caracteres
+                        {tamanho > limiteDoContexto ? " · reduza o texto para pedir (nada é cortado automaticamente)" : ""}
+                        {tamanho === 0 ? " · escreva os dados ou desmarque a inclusão" : ""}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-xs text-gray-500">As informações desta ficha não farão parte deste pedido.</p>
+                  )}
+                </>
+              )}
             </div>
-          ) : null}
-          {resumo(sugestao.plano)}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" label="Descartar" text onClick={() => setSugestao(null)} />
-            <Button type="button" label="Acrescentar às sessões" outlined onClick={() => { onAplicar(sugestao, "acrescentar"); fechar(); }} />
-            <Button type="button" label="Substituir o rascunho" icon="pi pi-check" onClick={() => { onAplicar(sugestao, "substituir"); fechar(); }} />
-          </div>
+          </>
+        )}
+      </section>
+
+      <InputTextarea value={pedido} onChange={(e) => setPedido(e.target.value)} rows={4} maxLength={2000} className="w-full" aria-label="Pedido para a IA" placeholder={exemplo} />
+      {erro ? <Message severity="error" text={erro} className="w-full justify-start" /> : null}
+      {novaFonte !== undefined ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-atencao-50 p-2 text-sm text-atencao-700">
+          <span>{novaFonte ? `Conteúdo atual: ${novaFonte.titulo}, ${dataBr(novaFonte.data)} (${novaFonte.situacao}).` : "Não há mais anamnese disponível para este aluno."}</span>
+          <Button type="button" size="small" outlined label={novaFonte ? "Usar o conteúdo atual" : "Seguir sem anamnese"} onClick={usarNovaFonte} />
         </div>
-      )}
-    </Dialog>
+      ) : null}
+      <div className="flex justify-end gap-2">
+        <Button type="button" label="Cancelar" text onClick={onFechar} />
+        <Button
+          type="button"
+          label="Pedir sugestão"
+          icon="pi pi-sparkles"
+          loading={pedindo}
+          disabled={pedido.trim().length < 3 || previa === null || textoInvalido || novaFonte !== undefined}
+          onClick={pedir}
+        />
+      </div>
+    </div>
   );
 }

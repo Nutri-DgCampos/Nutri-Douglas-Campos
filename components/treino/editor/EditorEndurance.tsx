@@ -761,6 +761,7 @@ export default function EditorEndurance({
         aberta={ia}
         programaId={programaId}
         antesDePedir={gravar}
+        revisao={() => revisaoRef.current}
         onFechar={() => setIa(false)}
         onAplicar={(s: Sugestao<PlanoEndurance>, modo) => aplicarPlano(s.plano, modo, s.titulo)}
         resumo={(p) => <ResumoDaPlanilha plano={p} />}

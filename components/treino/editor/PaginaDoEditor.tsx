@@ -7,6 +7,7 @@ import { Skeleton } from "primereact/skeleton";
 import BotaoVoltar from "@/components/BotaoVoltar";
 import EditorEndurance from "@/components/treino/editor/EditorEndurance";
 import EditorMusculacao from "@/components/treino/editor/EditorMusculacao";
+import EstrelaDoLembrete from "@/components/treino/editor/EstrelaDoLembrete";
 import { JanelaModelos, JanelaRotina, type ModeloNaLista, type Rotina } from "@/components/treino/editor/JanelasDoEditor";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import type { ZonasDoAluno } from "@/lib/treinoEndurance";
@@ -169,8 +170,11 @@ export default function PaginaDoEditor({ modalidade }: { modalidade: ModalidadeD
               ) : null}
             </div>
 
-            <div className="cartao mt-3 flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm text-gray-700">
-              <span className="font-semibold text-gray-900">{dados.aluno.nome}</span>
+            <div className="cartao mt-3 flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 text-sm text-gray-700">
+              <span className="flex items-center gap-1 font-semibold text-gray-900">
+                {dados.aluno.nome}
+                <EstrelaDoLembrete alunoId={params.id} />
+              </span>
               {dados.aluno.idade !== null ? <span>{dados.aluno.idade} anos</span> : null}
               {dados.aluno.sexo ? <span>{dados.aluno.sexo}</span> : null}
               {modalidade === "musculacao" ? (
