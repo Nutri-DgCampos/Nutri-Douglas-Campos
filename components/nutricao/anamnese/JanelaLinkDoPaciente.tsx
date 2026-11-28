@@ -5,15 +5,13 @@ import { Button } from "primereact/button";
 import { Dialog } from "primereact/dialog";
 import { InputText } from "primereact/inputtext";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
+import { linkWhatsApp, normalizarTelefoneWhatsApp } from "@/lib/whatsapp";
 
 type Link = { url: string; nome: string; telefone: string | null };
 
-// Número para o wa.me: só dígitos, com o 55 do Brasil quando faltar.
-function numeroWhatsApp(telefone: string | null) {
-  const digitos = (telefone ?? "").replace(/\D/g, "");
-  if (digitos.length === 10 || digitos.length === 11) return `55${digitos}`;
-  return digitos.length >= 12 ? digitos : "";
-}
+// Número para o wa.me (regra única em lib/whatsapp.ts). Vazio: o WhatsApp
+// abre para escolher o contato (só nesta janela de link do paciente).
+const numeroWhatsApp = (telefone: string | null) => normalizarTelefoneWhatsApp(telefone) ?? "";
 
 // Link individual do paciente para anamnese e recordatório (sem login):
 // copiar, abrir o WhatsApp com a mensagem pronta ou gerar um novo link.
@@ -53,7 +51,7 @@ export default function JanelaLinkDoPaciente({ pacienteId, onFechar, treino = fa
   function abrirWhatsApp() {
     if (!link) return;
     const numero = numeroWhatsApp(link.telefone);
-    window.open(`https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`, "_blank", "noopener,noreferrer");
+    window.open(linkWhatsApp(numero, mensagem), "_blank", "noopener,noreferrer");
   }
 
   async function novoLink() {

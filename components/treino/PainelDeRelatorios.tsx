@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import AtalhoWhatsApp from "@/components/AtalhoWhatsApp";
 import { ROTULO_DA_CAUSA, ROTULO_DA_MODALIDADE, diaMes, type CausaDeAtencao } from "@/lib/treinoRelatorio";
 
 type Modalidade = keyof typeof ROTULO_DA_MODALIDADE;
@@ -75,8 +76,8 @@ export default function PainelDeRelatorios({ somentePendentes = false }: { somen
         ) : (
           <ul className="mt-2 divide-y divide-gray-100">
             {painel.atencao.map((a) => (
-              <li key={`${a.patient_id}-${a.modalidade ?? "musculacao"}`}>
-                <Link href={`/treino/alunos/${a.patient_id}`} className="flex items-center gap-3 py-2 hover:bg-primary-50">
+              <li key={`${a.patient_id}-${a.modalidade ?? "musculacao"}`} className="flex flex-wrap items-center gap-x-3">
+                <Link href={`/treino/alunos/${a.patient_id}`} className="flex min-w-0 flex-1 items-center gap-3 py-2 hover:bg-primary-50">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold text-gray-900">
                       {a.nome} <span className="font-normal text-gray-500">· {ROTULO_DA_MODALIDADE[a.modalidade ?? "musculacao"]}</span>
@@ -87,6 +88,14 @@ export default function PainelDeRelatorios({ somentePendentes = false }: { somen
                   </span>
                   <i className="pi pi-chevron-right text-gray-400" aria-hidden />
                 </Link>
+                {/* Só a falta de registros depende do aluno (SPEC WhatsApp, 24/11/2026);
+                    fora do Link, para não abrir a ficha. */}
+                {a.causas.includes("sem_registros") ? (
+                  <AtalhoWhatsApp
+                    nome={a.nome}
+                    endereco={`/api/treino/relatorios/whatsapp?aluno=${a.patient_id}&modalidade=${a.modalidade ?? "musculacao"}`}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>

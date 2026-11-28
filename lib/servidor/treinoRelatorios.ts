@@ -268,6 +268,13 @@ export async function painelDeRelatorios(profissional: ProfissionalDeTreino) {
     [profissional.usuarioId, LIMITE_DE_ATRASO]
   );
 
+  return { pendentes: pendentes.rows, atencao: await alunosEmAtencao(profissional) };
+}
+
+// Lista de atenção do profissional (só os relatórios dele, com
+// acompanhamento ativo). patientId: só esse aluno (atalho de WhatsApp).
+export async function alunosEmAtencao(profissional: ProfissionalDeTreino, patientId?: string): Promise<AlunoEmAtencao[]> {
+  const pool = obterPool();
   const semanas = await pool.query<{
     patient_id: string;
     nome: string;
@@ -288,8 +295,8 @@ export async function painelDeRelatorios(profissional: ProfissionalDeTreino) {
        from public.treino_relatorios r
        join public.patients p on p.id = r.patient_id
        join public.treino_acompanhamentos a on a.patient_id = r.patient_id and a.profissional_id = r.profissional_id and a.ativo
-      where r.profissional_id = $1 and r.semana_inicio >= $2`,
-    [profissional.usuarioId, somarDias(ultimaSemanaFechada(), -7)]
+      where r.profissional_id = $1 and r.semana_inicio >= $2 and ($3::uuid is null or r.patient_id = $3::uuid)`,
+    [profissional.usuarioId, somarDias(ultimaSemanaFechada(), -7), patientId ?? null]
   );
 
   // Cada modalidade conta separadamente (Q5).
@@ -302,8 +309,7 @@ export async function painelDeRelatorios(profissional: ProfissionalDeTreino) {
     if (resultado.causas.length) atencao.push({ patient_id: lista[0].patient_id, nome: lista[0].nome, modalidade: lista[0].modalidade, ...resultado });
   }
   atencao.sort((a, b) => a.nome.localeCompare(b.nome) || a.modalidade.localeCompare(b.modalidade));
-
-  return { pendentes: pendentes.rows, atencao };
+  return atencao;
 }
 
 // ---------------------------------------------------------------------------

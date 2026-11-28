@@ -8,6 +8,7 @@ import AnelDeAdesao from "@/components/AnelDeAdesao";
 import CabecalhoPagina from "@/components/CabecalhoPagina";
 import DevolutivaERelatorio from "@/components/relatorios/DevolutivaERelatorio";
 import PainelDeRelatorios from "@/components/treino/PainelDeRelatorios";
+import AtalhoWhatsApp from "@/components/AtalhoWhatsApp";
 import { classificacaoDoScore } from "@/lib/relatorios/pontos";
 import { segundasPrevistas, somarDias } from "@/lib/cronograma";
 function obterSegundaFeiraAtualBrasil() {
@@ -592,7 +593,7 @@ const ultimasTendenciasAlcool = tendenciasAlcool.slice(-3);
               {pacientesAtrasados.map((paciente) => (
                 <li
                   key={`${paciente.cicloId}-${paciente.numeroRelatorio}`}
-                  className="flex items-center justify-between gap-3 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-gray-900">{paciente.nome}</p>
@@ -601,7 +602,14 @@ const ultimasTendenciasAlcool = tendenciasAlcool.slice(-3);
                     </p>
                   </div>
 
-                  <Tag value="Não enviado" severity="danger" className="selo-status" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Tag value="Não enviado" severity="danger" className="selo-status" />
+                    {/* SPEC WhatsApp (24/11/2026): situação conferida no servidor ao abrir. */}
+                    <AtalhoWhatsApp
+                      nome={paciente.nome}
+                      endereco={`/api/nutricao/relatorios/whatsapp?ciclo=${paciente.cicloId}&semana=${paciente.segundaPrevista}`}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
