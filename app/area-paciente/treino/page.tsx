@@ -9,6 +9,7 @@ import PainelTreino, { type RegistroDoDia } from "@/components/PainelTreino";
 import AtividadesDoAluno from "@/components/treino/AtividadesDoAluno";
 import FilaDoTreino from "@/components/treino/FilaDoTreino";
 import PlanoDoAluno from "@/components/treino/PlanoDoAluno";
+import EncerramentoDoTreino from "@/components/treino/EncerramentoDoTreino";
 import { avisar } from "@/lib/avisos";
 import { DIAS, planoComRegistros, type ChaveDia, type RelatoDeDesconforto, type ExercicioRegistrado, type PlanoDeTreino, type SessaoRegistrada } from "@/lib/treino";
 import { aoEnviar, buscarComCopia, enviarOuGuardar, guardarDados } from "@/lib/treinoOffline";
@@ -122,6 +123,8 @@ export default function TreinoPacientePage() {
 
         <div className="mt-6 space-y-4">
           <FilaDoTreino copiaDe={copiaDe} />
+
+          <EncerramentoDoTreino />
 
           <PlanoDoAluno />
 

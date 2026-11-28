@@ -9,6 +9,23 @@ export default function AlertasPage() {
   const [renovacoes, setRenovacoes] = useState<any[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [alertasPacientes, setAlertasPacientes] = useState<any[]>([]);
+  // Último relatório enviado sem desejar renovar (SPEC 24/11/2026): fica
+  // visível mesmo sem pedido comercial. Últimos 60 dias.
+  const [semRenovacao, setSemRenovacao] = useState<
+    { id: string; patient_id: string; relatorio_id: string | null; enviado_em: string; patients: { name: string } | null }[]
+  >([]);
+
+  useEffect(() => {
+    const desde = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    api
+      .from("nutricao_encerramentos")
+      .select("id, patient_id, relatorio_id, enviado_em, patients ( name )")
+      .eq("decisao", "nao_renovar")
+      .not("enviado_em", "is", null)
+      .gte("enviado_em", desde)
+      .order("enviado_em", { ascending: false })
+      .then(({ data }: { data: unknown }) => setSemRenovacao((data as typeof semRenovacao | null) ?? []));
+  }, []);
 
   useEffect(() => {
   async function carregarRenovacoes() {
@@ -476,6 +493,34 @@ async function reconhecerAlerta(alerta: any) {
   </div>
 )}
         </section>
+
+        {semRenovacao.length > 0 && (
+          <section id="sem-renovacao" className="mt-8 scroll-mt-20">
+            <h2 className="text-lg font-semibold text-gray-900">Último relatório sem renovação</h2>
+            <p className="mt-1 text-sm text-gray-600">Pacientes que enviaram o último relatório do ciclo e informaram que não desejam renovar (últimos 60 dias).</p>
+            <ul className="mt-3 space-y-2">
+              {semRenovacao.map((item) => (
+                <li key={item.id} className="cartao flex flex-wrap items-center justify-between gap-3 p-4">
+                  <span>
+                    <strong className="text-gray-900">{item.patients?.name ?? "Paciente"}</strong>
+                    <span className="text-sm text-gray-600"> · não deseja renovar · {new Date(item.enviado_em).toLocaleDateString("pt-BR")}</span>
+                  </span>
+                  {item.relatorio_id ? (
+                    <Button
+                      size="small"
+                      outlined
+                      type="button"
+                      label="Ver último relatório"
+                      onClick={() => {
+                        window.location.href = `/pacientes/${item.patient_id}/relatorio/${item.relatorio_id}`;
+                      }}
+                    />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* PACIENTES QUE PRECISAM DE ATENÇÃO */}
         <section className="mt-8">

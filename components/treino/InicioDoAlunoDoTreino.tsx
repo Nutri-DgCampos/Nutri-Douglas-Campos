@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "primereact/button";
 import AvisoDeInstalacao from "@/components/AvisoDeInstalacao";
 import EnvioTreino from "@/components/EnvioTreino";
+import EncerramentoDoTreino from "@/components/treino/EncerramentoDoTreino";
 
 type Props = {
   primeiroNome: string | undefined;
@@ -94,6 +95,11 @@ export default function InicioDoAlunoDoTreino({
         </header>
 
         <AvisoDeInstalacao />
+
+        {/* Encerramento do plano (sete dias finais do contrato). */}
+        <div className="mt-6 space-y-4 empty:hidden">
+          <EncerramentoDoTreino />
+        </div>
 
         <nav className="cartao mt-6 divide-y divide-gray-200" aria-label="Atalhos">
           {atalhos.map((atalho) => (

@@ -206,8 +206,12 @@ export function situacaoDosRelatorios(
   if (concluido) {
     mensagem =
       "Todos os relatórios deste acompanhamento foram concluídos ou tiveram seu prazo encerrado.";
-  } else if (semana >= 4) {
+  } else if (ultimo && segundaDaSemana(hoje) === ultimo.segunda) {
+    // Último item real do calendário (SPEC Renovação, 24/11/2026), e não a
+    // 4ª semana: o arredondamento para segunda pode deslocar a data.
     mensagem = "Este é seu último relatório.";
+  } else if (semana >= 4) {
+    mensagem = "Resta 1 relatório a ser preenchido.";
   } else if (frequencia === "semanal") {
     const restantes = 4 - semana;
     mensagem =

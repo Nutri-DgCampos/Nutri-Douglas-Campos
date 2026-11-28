@@ -11,6 +11,7 @@ import { InputText } from "primereact/inputtext";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import { ROTULO_DA_SITUACAO, rotuloDaDuracao, textoDoPreco, vencimentoDe, type SituacaoDoContrato } from "@/lib/treinoContrato";
 import { abrirDocumento } from "@/lib/visualizador";
+import { DECISAO_PARA_O_PROFISSIONAL, dataBr, type DecisaoDeRenovacao } from "@/lib/encerramento";
 
 type Contrato = {
   id: string;
@@ -39,6 +40,16 @@ type Dados = {
   tolerancia: number;
   inicioSugerido: string;
   renovacoes: { id: string; plano_id: string | null; plano_nome: string | null; observacao: string | null; criada_em: string }[];
+  // Observações e decisão do aluno no fim de cada contrato (SPEC 24/11/2026).
+  encerramentos: {
+    id: string;
+    plano_nome: string;
+    vencimento: string;
+    decisao: DecisaoDeRenovacao;
+    observacoes: string | null;
+    condicoes_a_confirmar: boolean;
+    enviado_em: string;
+  }[];
 };
 
 const COR: Record<SituacaoDoContrato, string> = {
@@ -145,9 +156,26 @@ export default function PlanoEPagamento({ alunoId }: { alunoId: string }) {
       {dados.renovacoes.map((r) => (
         <p key={r.id} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
           <i className="pi pi-refresh mr-2" aria-hidden />
-          O aluno pediu a renovação{r.plano_nome ? `: ${r.plano_nome}` : ""} em {new Date(r.criada_em).toLocaleDateString("pt-BR")}.
+          O aluno pediu a renovação{r.plano_nome ? `: ${r.plano_nome}` : " (condições a confirmar com você: o plano anterior não está mais disponível)"} em{" "}
+          {new Date(r.criada_em).toLocaleDateString("pt-BR")}.
           {r.observacao ? ` “${r.observacao}”` : ""}
         </p>
+      ))}
+
+      {dados.encerramentos.map((e) => (
+        <div key={e.id} className={`mt-3 rounded-lg p-3 text-sm ${e.decisao === "renovar" ? "bg-green-50 text-green-900" : "bg-gray-100 text-gray-800"}`}>
+          <p className="font-semibold">
+            <i className="pi pi-flag mr-2" aria-hidden />
+            Encerramento do plano {e.plano_nome} (vence em {dataBr(e.vencimento)}): {DECISAO_PARA_O_PROFISSIONAL[e.decisao].toLowerCase()} · enviado em{" "}
+            {new Date(e.enviado_em).toLocaleDateString("pt-BR")}.
+          </p>
+          {e.observacoes ? (
+            <p className="mt-2 whitespace-pre-wrap break-words">{e.observacoes}</p>
+          ) : (
+            <p className="mt-2 italic">Observações não informadas.</p>
+          )}
+          {e.condicoes_a_confirmar ? <p className="mt-2 text-xs">O plano do contrato foi arquivado: as condições da renovação ficam a combinar com o aluno.</p> : null}
+        </div>
       ))}
 
       {dados.contratos.length ? (

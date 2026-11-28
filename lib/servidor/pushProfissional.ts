@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import type { PoolClient } from "pg";
 import webpush from "web-push";
 import { obterPool } from "./banco";
 import { configurarWebPush } from "./filaDeNotificacoes";
@@ -15,7 +16,7 @@ import { configurarWebPush } from "./filaDeNotificacoes";
 const MAXIMO_DE_TENTATIVAS = 3;
 
 export type AvisoProfissional = {
-  tipo: "desconforto" | "renovacao_treino" | "pagamento_treino" | "vinculo";
+  tipo: "desconforto" | "renovacao_treino" | "pagamento_treino" | "vinculo" | "encerramento_treino";
   pacienteId: string;
   titulo: string;
   corpo: string;
@@ -24,8 +25,20 @@ export type AvisoProfissional = {
 };
 
 export async function enfileirarParaProfissionais(usuarios: string[], aviso: AvisoProfissional) {
+  await gravarAvisos(obterPool(), usuarios, aviso);
+  dispararFilaProfissional();
+}
+
+// Grava o aviso dentro de uma transação já aberta (o aviso existe se, e só
+// se, o envio que o motivou foi gravado). Depois do commit, chame
+// dispararFilaProfissional.
+export async function enfileirarNaTransacao(cliente: PoolClient, usuarios: string[], aviso: AvisoProfissional) {
+  await gravarAvisos(cliente, usuarios, aviso);
+}
+
+async function gravarAvisos(executor: Pick<PoolClient, "query">, usuarios: string[], aviso: AvisoProfissional) {
   for (const usuarioId of new Set(usuarios)) {
-    await obterPool().query(
+    await executor.query(
       `insert into public.notificacoes_profissionais
          (usuario_id, patient_id, tipo, titulo, corpo, destino, referencia_id, dedup_key)
        values ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -33,8 +46,10 @@ export async function enfileirarParaProfissionais(usuarios: string[], aviso: Avi
       [usuarioId, aviso.pacienteId, aviso.tipo, aviso.titulo, aviso.corpo, aviso.destino, aviso.referenciaId, `${aviso.tipo}:${aviso.referenciaId}:${usuarioId}`]
     );
   }
+}
 
-  // Envia já, depois da resposta; o agendador repete o que ficar pendente.
+// Envia já, depois da resposta; o agendador repete o que ficar pendente.
+export function dispararFilaProfissional() {
   after(() => processarFilaProfissional().catch((erro) => console.error("Erro no push ao profissional:", erro)));
 }
 

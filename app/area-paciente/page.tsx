@@ -9,6 +9,9 @@ import EnvioExame from "@/components/EnvioExame";
 import FaixaDeParceiros from "@/components/FaixaDeParceiros";
 import EnvioTreino from "@/components/EnvioTreino";
 import InicioDoAlunoDoTreino from "@/components/treino/InicioDoAlunoDoTreino";
+import EncerramentoDoTreino from "@/components/treino/EncerramentoDoTreino";
+import EscolhaDeRenovacao from "@/components/EscolhaDeRenovacao";
+import { dataBr, ROTULO_DA_DECISAO, type DecisaoDeRenovacao } from "@/lib/encerramento";
 import { api } from "@/lib/api";
 import { avisar } from "@/lib/avisos";
 import {
@@ -35,6 +38,14 @@ function converterChaveVapid(chave: string): Uint8Array<ArrayBuffer> {
   return resultado;
 }
 
+type EtapaFinal = {
+  etapaFinal: boolean;
+  encerramentoEm: string | null;
+  decisao: DecisaoDeRenovacao | null;
+  estado: "sem_resposta" | "aguardando_envio" | "enviado";
+  pedidoPendente: boolean;
+};
+
 export default function AreaPacientePage() {
     const router = useRouter();
 
@@ -59,6 +70,11 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
     const [notificacoesAtivas, setNotificacoesAtivas] = useState(false);
     // Aluno próprio de educador físico (T7b): início só com o Treino.
     const [somenteTreino, setSomenteTreino] = useState<boolean | null>(null);
+    // Etapa final da Nutrição (SPEC Renovação e encerramento, 24/11/2026):
+    // antes do último relatório, o paciente escolhe se deseja renovar.
+    const [etapa, setEtapa] = useState<EtapaFinal | null>(null);
+    const [salvandoDecisao, setSalvandoDecisao] = useState(false);
+    const [erroDecisao, setErroDecisao] = useState<string | null>(null);
 
     // Se este aparelho já está inscrito, não oferece a ativação de novo.
     useEffect(() => {
@@ -75,6 +91,35 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
         .then((inscricao) => setNotificacoesAtivas(inscricao !== null))
         .catch(() => {});
     }, []);
+
+    useEffect(() => {
+      if (somenteTreino !== false) return;
+      fetch("/api/area-paciente/nutricao/encerramento", { cache: "no-store" })
+        .then((r) => (r.ok ? (r.json() as Promise<EtapaFinal>) : null))
+        .then(setEtapa)
+        .catch(() => setEtapa(null));
+    }, [somenteTreino]);
+
+    // Salva a intenção e, confirmado o salvamento, abre o último relatório.
+    // Falhou: continua na escolha, com a mensagem (nada é aberto como salvo).
+    async function escolherRenovacao(decisao: DecisaoDeRenovacao) {
+      if (salvandoDecisao) return;
+      setSalvandoDecisao(true);
+      setErroDecisao(null);
+      const r = await fetch("/api/area-paciente/nutricao/encerramento", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decisao }),
+      }).catch(() => null);
+      const d = await r?.json().catch(() => null);
+      setSalvandoDecisao(false);
+      if (!r?.ok) {
+        setErroDecisao(d?.erro ?? "Não foi possível salvar sua escolha. Confira a internet e tente de novo.");
+        return;
+      }
+      setEtapa(d);
+      router.push("/area-paciente/acompanhamento");
+    }
 
     // Devolutiva do Treino ainda não lida (B10): aviso próprio no cartão Relatórios.
     const [devolutivaDoTreino, setDevolutivaDoTreino] = useState(false);
@@ -453,7 +498,10 @@ carregarPaciente();
   }
 
   const primeiroNome = paciente?.name?.trim().split(/\s+/)[0];
-  const relatoriosRestantes = situacao?.mensagem ?? null;
+  // Com o último relatório aberto (inclusive por liberação), a mensagem não
+  // pode dizer que tudo foi concluído.
+  const etapaFinalAberta = relatorioDisponivel && etapa?.etapaFinal === true && etapa.estado !== "enviado";
+  const relatoriosRestantes = etapaFinalAberta ? "Este é seu último relatório." : situacao?.mensagem ?? null;
 
   const atalhos = [
     {
@@ -602,7 +650,31 @@ carregarPaciente();
             </div>
           </div>
 
-          {relatorioDisponivel && (
+          {relatorioDisponivel && etapa?.etapaFinal && etapa.estado !== "enviado" && (
+            <div className="mt-5 rounded-xl bg-white/10 p-4">
+              <p className="font-semibold">
+                Este é o último relatório do seu plano de nutrição.
+                {etapa.encerramentoEm ? ` Seu acompanhamento termina em ${dataBr(etapa.encerramentoEm)}.` : ""} Deseja renovar?
+              </p>
+              <div className="mt-3">
+                <EscolhaDeRenovacao valor={etapa.decisao} onEscolher={escolherRenovacao} desabilitado={salvandoDecisao} claro />
+              </div>
+              {etapa.estado === "aguardando_envio" && etapa.decisao ? (
+                <p className="mt-3 text-sm text-white/85">
+                  Sua escolha: {ROTULO_DA_DECISAO[etapa.decisao].toLowerCase()} — aguardando o envio do relatório. Você pode trocá-la até enviar.
+                </p>
+              ) : (
+                <p className="mt-3 text-sm text-white/85">Escolha uma opção para abrir o relatório. Nenhuma escolha renova, cobra ou encerra o plano antes do prazo.</p>
+              )}
+              {erroDecisao ? (
+                <p role="alert" className="mt-3 rounded-lg bg-white p-3 text-sm font-semibold text-red-800">
+                  {erroDecisao}
+                </p>
+              ) : null}
+            </div>
+          )}
+
+          {relatorioDisponivel && (!etapa?.etapaFinal || etapa.estado !== "sem_resposta") && (
             <Button
               type="button"
               onClick={() => router.push("/area-paciente/acompanhamento")}
@@ -667,7 +739,13 @@ carregarPaciente();
 
         {paciente && <EnvioTreino pacienteId={paciente.id} />}
 
-        {paciente && (!cicloAtivo || situacao?.podeRenovar) && (
+        {/* Encerramento do plano de treino, se houver contrato na etapa final. */}
+        <div className="mt-4 space-y-4 empty:hidden">
+          <EncerramentoDoTreino />
+        </div>
+
+        {/* Na etapa final, a pergunta do último relatório substitui este cartão. */}
+        {paciente && !etapaFinalAberta && (!cicloAtivo || situacao?.podeRenovar) && (
           <section className="cartao mt-4 p-5">
             <h2 className="text-lg font-bold text-gray-900">
               Renove seu acompanhamento nutricional
@@ -677,7 +755,14 @@ carregarPaciente();
               Deseja renovar seu acompanhamento nutricional?
             </p>
 
-            {renovacaoSolicitada ? (
+            {etapa?.estado === "aguardando_envio" && etapa.decisao ? (
+              <p className="mt-4 flex items-start gap-2 rounded-xl bg-primary-50 p-3 text-sm font-medium text-primary-800">
+                <i className="pi pi-clock mt-0.5" aria-hidden />
+                <span>
+                  Sua escolha ({ROTULO_DA_DECISAO[etapa.decisao].toLowerCase()}) será enviada junto com o último relatório. Você pode trocá-la até o envio.
+                </span>
+              </p>
+            ) : renovacaoSolicitada ? (
               <p className="mt-4 flex items-start gap-2 rounded-xl bg-primary-50 p-3 text-sm font-medium text-primary-800">
                 <i className="pi pi-check-circle mt-0.5" aria-hidden />
                 <span>

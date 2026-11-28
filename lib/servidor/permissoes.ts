@@ -79,12 +79,15 @@ export function criarRegras(contexto: Contexto): Regras {
 
     patient_reports: {
       select: nutricionista ? CLINICA : { usando: doPaciente },
-      // Só o próprio paciente envia relatório, e apenas de semanas válidas do ciclo.
+      // Só o próprio paciente envia relatório, e apenas de semanas válidas do
+      // ciclo. O último relatório do ciclo exige a decisão de renovação salva
+      // (SPEC Renovação e encerramento, migração 039).
       insert: pacienteDaNutricao
         ? {
             verificando: (v) =>
               `${v}.patient_id = ${paciente}
-               and public.validar_data_relatorio_ciclo(${v}.patient_id, ${v}.cycle_id, ${v}.scheduled_week_start)`,
+               and public.validar_data_relatorio_ciclo(${v}.patient_id, ${v}.cycle_id, ${v}.scheduled_week_start)
+               and public.nutricao_relatorio_permitido(${v}.cycle_id, ${v}.scheduled_week_start)`,
           }
         : null,
       update: nutricionista ? CLINICA : null,
@@ -122,6 +125,12 @@ export function criarRegras(contexto: Contexto): Regras {
         ? TUDO
         : { usando: (a) => `${a}.delivery_id in ${entregasVisiveis}` },
       insert: nutricionista ? TUDO : null,
+    },
+
+    // Decisão de renovação no último relatório: gravada pela rota própria
+    // (/api/area-paciente/nutricao/encerramento); aqui só leitura.
+    nutricao_encerramentos: {
+      select: nutricionista ? CLINICA : { usando: doPaciente },
     },
 
     renewal_requests: {

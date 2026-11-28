@@ -15,6 +15,8 @@ const ICONE: Record<string, string> = {
   pagamento_treino: "pi-wallet",
   vinculo: "pi-user-plus",
   desconforto: "pi-exclamation-triangle",
+  encerramento: "pi-flag",
+  encerramento_treino: "pi-flag",
 };
 
 function quando(iso: string) {

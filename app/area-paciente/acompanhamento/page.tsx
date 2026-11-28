@@ -11,6 +11,16 @@ import { Button } from "primereact/button";
 import { hojeNoBrasil, segundasPrevistas } from "@/lib/cronograma";
 import { conferirMedida } from "@/lib/relatorios/medidas";
 import { OPCOES_HORMONIOS, PERGUNTA_HORMONIOS, REGRAS_ATUAIS } from "@/lib/relatorios/pontos";
+import EscolhaDeRenovacao from "@/components/EscolhaDeRenovacao";
+import { dataBr, ROTULO_DA_DECISAO, type DecisaoDeRenovacao } from "@/lib/encerramento";
+
+// Etapa final (SPEC Renovação e encerramento, 24/11/2026).
+type EtapaFinal = {
+  etapaFinal: boolean;
+  encerramentoEm: string | null;
+  decisao: DecisaoDeRenovacao | null;
+  estado: "sem_resposta" | "aguardando_envio" | "enviado";
+};
 
 export default function RelatorioPage() {
   const router = useRouter();
@@ -20,6 +30,47 @@ const [semanasRetroativasConcluidas, setSemanasRetroativasConcluidas] =
   useState<number>(0);
 
 const [salvando, setSalvando] = useState(false);
+
+// Último relatório: a decisão de renovar vem antes do formulário (também no
+// acesso direto a esta página). undefined: ainda carregando.
+const [etapa, setEtapa] = useState<EtapaFinal | null | undefined>(undefined);
+const [salvandoDecisao, setSalvandoDecisao] = useState(false);
+const [erroDecisao, setErroDecisao] = useState<string | null>(null);
+const [trocandoDecisao, setTrocandoDecisao] = useState(false);
+
+async function carregarEtapa() {
+  const r = await fetch("/api/area-paciente/nutricao/encerramento", { cache: "no-store" }).catch(() => null);
+  const d = r?.ok ? ((await r.json().catch(() => null)) as EtapaFinal | null) : null;
+  setEtapa(d);
+  return d;
+}
+
+useEffect(() => {
+  fetch("/api/area-paciente/nutricao/encerramento", { cache: "no-store" })
+    .then((r) => (r.ok ? (r.json() as Promise<EtapaFinal>) : null))
+    .then(setEtapa)
+    .catch(() => setEtapa(null));
+}, []);
+
+async function escolherRenovacao(decisao: DecisaoDeRenovacao) {
+  if (salvandoDecisao) return;
+  setSalvandoDecisao(true);
+  setErroDecisao(null);
+  const r = await fetch("/api/area-paciente/nutricao/encerramento", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decisao }),
+  }).catch(() => null);
+  const d = await r?.json().catch(() => null);
+  setSalvandoDecisao(false);
+  if (!r?.ok) {
+    // Continua na escolha; nada é aberto como se tivesse sido salvo.
+    setErroDecisao(d?.erro ?? "Não foi possível salvar sua escolha. Confira a internet e tente de novo.");
+    return;
+  }
+  setEtapa(d);
+  setTrocandoDecisao(false);
+}
 
   const [diasPlanoAlimentar, setDiasPlanoAlimentar] = useState("");
   const [alterouPlanoAlimentar, setAlterouPlanoAlimentar] = useState("");
@@ -271,6 +322,10 @@ const pontosQualidadeSono =
     return;
   }
   const valorDe = (medida: typeof peso) => ("valor" in medida ? medida.valor : null);
+  if (etapa?.etapaFinal && etapa.estado === "sem_resposta") {
+    avisar("Antes de enviar o último relatório, informe se deseja renovar o plano.");
+    return;
+  }
   setSalvando(true);
 
   try {
@@ -661,6 +716,13 @@ weight: valorDe(peso),
 
 if (error) {
   console.error("Erro ao salvar relatório:", error);
+  // O servidor recusa o último relatório sem a decisão salva: volta à escolha
+  // (as respostas continuam no estado da página).
+  const atual = await carregarEtapa();
+  if (atual?.etapaFinal && atual.estado === "sem_resposta") {
+    avisar("Antes de enviar o último relatório, informe se deseja renovar o plano.");
+    return;
+  }
   avisar("Não foi possível salvar o relatório. Confira os números informados e tente de novo.");
   return;
 }
@@ -670,6 +732,40 @@ router.replace("/area-paciente");
     setSalvando(false);
   }
 }
+
+  const avisoDeEncerramento = etapa?.etapaFinal
+    ? `Este é o último relatório do seu plano de nutrição.${etapa.encerramentoEm ? ` Seu acompanhamento termina em ${dataBr(etapa.encerramentoEm)}.` : ""}`
+    : null;
+
+  if (etapa === undefined) {
+    return <main className="min-w-0 flex-1 p-4 lg:p-8" aria-busy="true" />;
+  }
+
+  // Último relatório sem escolha: a pergunta vem antes do formulário.
+  if (etapa?.etapaFinal && etapa.estado === "sem_resposta") {
+    return (
+      <main className="min-w-0 flex-1 p-4 lg:p-8">
+        <div className="mx-auto max-w-2xl">
+          <section className="cartao p-5 lg:p-6" aria-label="Último relatório">
+            <h1 className="text-2xl font-bold text-gray-900">Último relatório do acompanhamento</h1>
+            <p className="mt-2 text-gray-700">{avisoDeEncerramento} Deseja renovar?</p>
+            <div className="mt-4">
+              <EscolhaDeRenovacao valor={null} onEscolher={escolherRenovacao} desabilitado={salvandoDecisao} />
+            </div>
+            <p className="mt-3 text-sm text-gray-500">
+              Escolha uma opção para abrir o relatório. Desejar renovar não renova nem cobra nada sozinho; não desejar renovar não encerra o plano antes do prazo.
+            </p>
+            {erroDecisao ? (
+              <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800">
+                {erroDecisao}
+              </p>
+            ) : null}
+            <Button type="button" label="Voltar" text className="mt-4" icon="pi pi-arrow-left" onClick={() => router.push("/area-paciente")} />
+          </section>
+        </div>
+      </main>
+    );
+  }
 
     return (
   <div>
@@ -686,6 +782,27 @@ router.replace("/area-paciente");
               Preencha as informações abaixo.
             </p>
           </div>
+
+          {etapa?.etapaFinal && etapa.decisao && etapa.estado === "aguardando_envio" ? (
+            <section className="mt-6 cartao border-2 border-primary-200 p-5 lg:p-6" aria-label="Encerramento do acompanhamento">
+              <p className="font-semibold text-gray-900">{avisoDeEncerramento}</p>
+              <p className="mt-1 text-sm text-gray-700">
+                Sua escolha: <strong>{ROTULO_DA_DECISAO[etapa.decisao].toLowerCase()}</strong>. Ela segue junto com este relatório.
+              </p>
+              {trocandoDecisao ? (
+                <div className="mt-3">
+                  <EscolhaDeRenovacao valor={etapa.decisao} onEscolher={escolherRenovacao} desabilitado={salvandoDecisao} />
+                </div>
+              ) : (
+                <Button type="button" size="small" text className="mt-2" icon="pi pi-pencil" label="Trocar escolha" onClick={() => setTrocandoDecisao(true)} />
+              )}
+              {erroDecisao ? (
+                <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm font-semibold text-red-800">
+                  {erroDecisao}
+                </p>
+              ) : null}
+            </section>
+          ) : null}
 
                     <section className="mt-6 cartao p-5 lg:p-6">
   <div className="mb-6">

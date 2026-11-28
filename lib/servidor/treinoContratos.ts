@@ -4,6 +4,7 @@ import { profissionaisBloqueados, situacaoDoContrato, vencimentoDe, type Situaca
 import { BUCKETS, gravarArquivo, removerArquivo, resolverCaminho } from "./arquivos";
 import { obterPool } from "./banco";
 import { enfileirarParaProfissionais } from "./pushProfissional";
+import { encerramentosParaProfissional } from "./treinoEncerramentos";
 import type { ProfissionalDeTreino } from "./treinoAcesso";
 
 // Planos, contratos e pagamentos do Treino (T8, respostas G1–G5 e R9).
@@ -243,7 +244,7 @@ export async function resumoDePagamentos(profissionalId: string, alunos: string[
 // renovação feitos a ele, os planos ativos e a situação geral do aluno.
 export async function contratosParaProfissional(profissional: ProfissionalDeTreino, patientId: string) {
   const hoje = hojeNoBrasil();
-  const [acesso, meus, planos, tolerancia, renovacoes] = await Promise.all([
+  const [acesso, meus, planos, tolerancia, renovacoes, encerramentos] = await Promise.all([
     bloqueiosDoAluno(patientId, hoje),
     contratos(patientId, profissional.usuarioId, hoje),
     planosDoProfissional(profissional.usuarioId),
@@ -256,6 +257,8 @@ export async function contratosParaProfissional(profissional: ProfissionalDeTrei
         order by r.criada_em desc`,
       [patientId, profissional.usuarioId]
     ),
+    // Observações e decisão do aluno no fim de cada contrato (SPEC 24/11/2026).
+    encerramentosParaProfissional(profissional.usuarioId, patientId),
   ]);
   return {
     hoje,
@@ -267,6 +270,7 @@ export async function contratosParaProfissional(profissional: ProfissionalDeTrei
     tolerancia,
     inicioSugerido: inicioSugerido(meus, hoje),
     renovacoes: renovacoes.rows,
+    encerramentos,
   };
 }
 

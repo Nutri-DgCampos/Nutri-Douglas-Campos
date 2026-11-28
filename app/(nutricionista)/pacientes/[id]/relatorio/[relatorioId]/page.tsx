@@ -5,12 +5,17 @@ import { useParams, useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { Button } from "primereact/button";
 import BotaoVoltar from "@/components/BotaoVoltar";
+import { DECISAO_PARA_O_PROFISSIONAL, type DecisaoDeRenovacao } from "@/lib/encerramento";
+
+// Decisão de renovação enviada com o último relatório do ciclo (SPEC 24/11/2026).
+type Encerramento = { decisao: DecisaoDeRenovacao; enviado_em: string; renewal_requests: { status: string; requested_plan: string | null } | null };
 
 export default function VisualizarRelatorioPage() {
   const params = useParams();
   const router = useRouter();
 
   const [relatorio, setRelatorio] = useState<any>(null);
+  const [encerramento, setEncerramento] = useState<Encerramento | null>(null);
 
   useEffect(() => {
   async function buscarRelatorio() {
@@ -26,6 +31,13 @@ export default function VisualizarRelatorioPage() {
     }
 
     setRelatorio(data);
+
+    const { data: final } = await api
+      .from("nutricao_encerramentos")
+      .select("decisao, enviado_em, renewal_requests ( status, requested_plan )")
+      .eq("relatorio_id", params.relatorioId)
+      .maybeSingle();
+    setEncerramento((final as Encerramento | null) ?? null);
   }
 
   buscarRelatorio();
@@ -46,6 +58,31 @@ export default function VisualizarRelatorioPage() {
     <p className="mt-4 text-sm text-gray-500">
       {new Date(relatorio.created_at).toLocaleDateString("pt-BR")}
     </p>
+
+    {encerramento ? (
+      <section
+        aria-label="Último relatório e decisão de renovação"
+        className={`mt-4 rounded-xl border-2 p-4 ${encerramento.decisao === "renovar" ? "border-green-300 bg-green-50" : "border-gray-300 bg-gray-50"}`}
+      >
+        <p className="font-semibold text-gray-900">
+          <i className="pi pi-flag mr-2" aria-hidden />
+          Último relatório do acompanhamento
+        </p>
+        <p className="mt-1 text-sm text-gray-800">
+          Decisão de renovação: <strong>{DECISAO_PARA_O_PROFISSIONAL[encerramento.decisao].toLowerCase()}</strong> · enviada em{" "}
+          {new Date(encerramento.enviado_em).toLocaleDateString("pt-BR")}.
+        </p>
+        {encerramento.decisao === "renovar" ? (
+          <p className="mt-1 text-sm text-gray-700">
+            {encerramento.renewal_requests
+              ? `Pedido de renovação ${encerramento.renewal_requests.status}${encerramento.renewal_requests.requested_plan ? ` (${encerramento.renewal_requests.requested_plan})` : ""}, em Alertas › Renovações.`
+              : "O pedido de renovação associado não está mais disponível."}
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-gray-700">A vigência e o histórico continuam; o paciente pode procurar você para renovar depois.</p>
+        )}
+      </section>
+    ) : null}
 
     {/*
     <p className="mt-2 text-lg font-semibold text-primary-600">
