@@ -9,8 +9,9 @@
 // embutidas, A4) e layout que não cabe; autorização (paciente, educador,
 // sem sessão); celular.
 //
-// Rode com o next dev na 3100 com ROTULAGEM_FONTES_DIR apontando para as
-// fontes Arial e Arial Narrow (no Windows: C:/Windows/Fonts) e com
+// Fontes (29/11/2026): Helvetica padrão do PDF na tabela e Liberation Sans
+// Narrow (lib/rotulagem/fontes) na lupa, com o aviso de não comercialização
+// no rodapé de todas as páginas. Rode com o next dev na 3100 e com
 // ARQUIVOS_DIR exportado aqui também (o teste apaga os PDFs que criou).
 import { chromium } from "playwright-core";
 import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
@@ -205,7 +206,12 @@ conferir(
   Math.abs(paginas[0].largura - 70 * MM) < 0.5 && paginas[0].texto.includes("INFORMAÇÃO NUTRICIONAL") && paginas[0].texto.includes("250") && paginas[0].texto.includes("Percentual de valores diários"),
   { largura: paginas[0].largura / MM, texto: paginas[0].texto.slice(0, 200) }
 );
-conferir("fontes embutidas (TrueType) e sem lupa quando abaixo dos limites", Buffer.from(pdf1.bytes).includes("FontFile2") && paginas.length === 3, paginas.length);
+conferir("tabela em Helvetica padrão (sem fonte embutida) e sem lupa quando abaixo dos limites", !Buffer.from(pdf1.bytes).includes("FontFile2") && Buffer.from(pdf1.bytes).includes("/BaseFont /Helvetica") && paginas.length === 3, paginas.length);
+conferir(
+  "rodapé de todas as páginas: não pode ser comercializado (fonte da lupa)",
+  paginas.every((p) => p.texto.replace(/\s+/g, " ").includes("Não pode ser comercializado devido à fonte da lupa (Arial) não estar de acordo com a ANVISA.")),
+  paginas.map((p) => p.texto.slice(-160))
+);
 conferir("páginas de lista/advertências e de memória técnica", paginas[1].texto.includes("INGREDIENTES: ingrediente B, água, ingrediente A.") && paginas[1].texto.includes("NÃO CONTÉM GLÚTEN") && paginas[2].texto.includes("Memória técnica"), paginas[1].texto.slice(0, 300));
 fs.writeFileSync(path.join(PASTA, "r1124-versao1.pdf"), Buffer.from(pdf1.bytes));
 
@@ -284,6 +290,8 @@ const pr2 = await baixar(n.pagina, `/api/rotulagem/receitas/${r2}/previa`);
 const p2 = await lerPdf(pr2.bytes);
 conferir("prévia com a lupa num bloco próprio (ALTO EM, GORDURA SATURADA, SÓDIO), sem marca-d'água", p2.some((p) => p.texto.includes("ALTO EM") && p.texto.includes("SÓDIO") && p.texto.includes("GORDURA")) && !p2[0].texto.includes("ALTO EM"), p2.map((p) => p.texto.slice(0, 80)));
 fs.writeFileSync(path.join(PASTA, "r1124-lupa.pdf"), Buffer.from(pr2.bytes));
+conferir("lupa com a Liberation Sans Narrow negrito embutida", Buffer.from(pr2.bytes).includes("LiberationSansNarrow-Bold") && Buffer.from(pr2.bytes).includes("FontFile2"), null);
+conferir("PDF com lupa também traz o aviso em todas as páginas", p2.every((p) => p.texto.replace(/\s+/g, " ").includes("Não pode ser comercializado")), p2.map((p) => p.texto.slice(-120)));
 
 // Traço sem limite conhecido e lacuna.
 salvo = await api(n.pagina, `/api/rotulagem/receitas/${r2}`, "PUT", { nome: "Molho R1124", dados: dados2([molho, item({ alimentoId: TRACO, alimentoNome: "Tempero com traço R1124", quantidade: 5, nomeNaLista: "tempero" })]), revisao: salvo.corpo.revisao });

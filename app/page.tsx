@@ -4,9 +4,8 @@ import Link from "next/link";
 import PlanosDaHome from "@/components/home/PlanosDaHome";
 import { linkWhatsApp } from "@/lib/contato";
 import { mensagemDeInteresse } from "@/lib/planos";
-// PROVISÓRIAS (banco de imagens Unsplash, licença Unsplash): trocar pelas
-// três fotos originais do Douglas antes de publicar. Fontes em
-// docs/home-publica-2026-11-29.md.
+// Fotos originais enviadas pelo Douglas (29/11/2026), só redimensionadas
+// para WebP, sem retoque.
 import retrato from "@/public/home/retrato.webp";
 import trajetoria1 from "@/public/home/trajetoria1.webp";
 import trajetoria2 from "@/public/home/trajetoria2.webp";
@@ -157,7 +156,7 @@ export default function HomePublica() {
               />
               <Image
                 src={trajetoria2}
-                alt="Douglas Campos em pé, em pose de fisiculturismo"
+                alt="Douglas Campos em pé, de bermuda rosa, em pose de fisiculturismo"
                 unoptimized
                 loading="lazy"
                 sizes="(min-width: 1024px) 30vw, 50vw"

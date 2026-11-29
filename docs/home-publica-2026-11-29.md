@@ -68,23 +68,18 @@ A página `/cadastro-paciente` e as APIs não foram removidas.
   - O registro usa `updateViaCache: "none"` e `update()`, para que uma versão antiga não fique presa no cache.
   - O service worker não guarda a página `/`.
 
-## Fotos (PROVISÓRIAS)
+## Fotos
 
-As três fotos originais do Douglas ainda não chegaram. Por instrução do usuário, a página usa fotos genéricas de banco de imagens, todas do Unsplash, como "Free Photo" sob a licença Unsplash. Elas foram reduzidas para 1000 px de largura em WebP e estão em `public/home/`.
+As três fotos originais enviadas pelo Douglas (29/11/2026) estão em `public/home/`. Foram só redimensionadas para 1000 px de largura em WebP, sem retoque, e a pinta fica preservada.
 
-| Arquivo | Uso | Origem |
-|---|---|---|
-| `retrato.webp` | Retrato principal | https://unsplash.com/photos/baBjxQWQkUA (Vitaliy Shevchenko) |
-| `trajetoria1.webp` | Trajetória, 1ª foto | https://unsplash.com/photos/MuEuNqySpO0 (mehdi pezhvak) |
-| `trajetoria2.webp` | Trajetória, 2ª foto | https://unsplash.com/photos/Gp25M1794Wk (mehdi pezhvak) |
+| Arquivo | Foto |
+|---|---|
+| `retrato.webp` | Retrato de camisa preta, fundo cinza original |
+| `trajetoria1.webp` | Foto em close, em pose de fisiculturismo |
+| `trajetoria2.webp` | Foto em pé, de bermuda rosa |
 
-**Não publicar a Home com essas fotos.** Os textos alternativos descrevem o Douglas; com fotos de outras pessoas, a página ficaria enganosa.
-
-Para a troca, basta substituir os três arquivos, mantendo os nomes e convertendo as fotos para WebP:
-- **Retrato:** com o fundo cinza original.
-- **Trajetória:** as duas fotos de fisiculturismo com o fundo verde-claro, preservando a pinta.
-
-Os recortes usam `object-cover` alinhado ao topo; se a nova composição pedir, ajuste `object-position` em `app/page.tsx`.
+- **Fundo:** as duas fotos da trajetória vieram com o fundo original (azul/roxo), não o verde-claro da arte. Trocar o fundo seria retoque. Se chegar uma versão com o fundo verde, basta substituir o arquivo.
+- **Recorte:** os recortes usam `object-cover` alinhado ao topo (4:5). Na foto em pé, esse recorte deixa de fora o canto inferior direito, onde está a marca de imagem gerada/editada por IA (Gemini).
 
 ## Testes
 

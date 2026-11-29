@@ -99,7 +99,7 @@ function conteudo(receita: Receita, a: AvaliacaoDaReceita, rascunho: boolean, ro
 export async function previaEmPdf(receitaId: string): Promise<{ buffer: Buffer } | { erro: string }> {
   const receita = await lerReceita(receitaId);
   if (!receita) return { erro: "Receita não encontrada." };
-  const f = fontesDaRotulagem();
+  const f = await fontesDaRotulagem();
   if ("faltando" in f) return { erro: `Fontes da rotulagem não configuradas no servidor (${f.faltando.join(", ")}).` };
   const a = await avaliarReceita(receita.dados);
   const quando = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -108,8 +108,8 @@ export async function previaEmPdf(receitaId: string): Promise<{ buffer: Buffer }
 }
 
 export async function finalizar(usuarioId: string, receitaId: string, revisao: unknown): Promise<{ id: string; numero: number; repetida: boolean }> {
-  const f = fontesDaRotulagem();
-  if ("faltando" in f) throw new EmissaoRecusada(`Fontes da rotulagem não configuradas no servidor (${f.faltando.join(", ")}): a norma exige Arial/Helvetica e Arial Narrow.`);
+  const f = await fontesDaRotulagem();
+  if ("faltando" in f) throw new EmissaoRecusada(`Fontes da rotulagem não configuradas no servidor (${f.faltando.join(", ")}).`);
   const cliente = await obterPool().connect();
   let arquivo: string | null = null;
   try {

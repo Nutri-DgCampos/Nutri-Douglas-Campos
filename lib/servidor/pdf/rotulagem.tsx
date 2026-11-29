@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import { Circle, Document, Font, G, Line, Page, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import * as fontkit from "fontkit";
@@ -11,18 +10,23 @@ import type { LinhaDaTabela } from "@/lib/rotulagem/calculo";
 // - Etiqueta: tabela no modelo vertical (IN 75, Anexos IX e XII), preta em
 //   fundo branco, na largura escolhida (preferência 70 mm). Não reduz fonte
 //   nem corta: se não couber, a emissão é recusada com a largura necessária.
-// - Lupa (Anexos XVII e XVIII) em vetor, em Arial Narrow negrito, no tamanho
-//   que atinge a ocupação mínima do painel principal.
+// - Lupa (Anexos XVII e XVIII) em vetor, no tamanho que atinge a ocupação
+//   mínima do painel principal.
 // - A4: várias cópias com margens, espaçamento e marcas de corte fora da
 //   arte, em tamanho real (imprimir a 100%).
 // - Páginas seguintes: lista de ingredientes e advertências confirmadas, e
 //   a memória técnica. Nada de marca-d'água sobre a tabela ou a lupa.
 //
-// Fontes: arquivos licenciados configurados no servidor
-// (ROTULAGEM_FONTES_DIR, com arial.ttf, arialbd.ttf e arialnb.ttf). Sem
-// eles não há emissão final (a norma pede Arial/Helvetica e Arial Narrow).
+// Fontes (decisão do cliente, 29/11/2026):
+// - Tabela, lista e textos: Helvetica, fonte padrão do PDF (Base 14, sem
+//   arquivo), medida pelas métricas AFM do próprio gerador de PDF.
+// - Lupa: Liberation Sans Narrow Bold (lib/rotulagem/fontes), clone métrico
+//   livre da Arial Narrow (GPL v2 com exceção de incorporação). A norma pede
+//   Arial Narrow: por isso todo PDF leva no rodapé AVISO_DA_FONTE.
 
-const ARQUIVOS = { arial: "arial.ttf", arialNegrito: "arialbd.ttf", narrowNegrito: "arialnb.ttf" } as const;
+export const AVISO_DA_FONTE = "Não pode ser comercializado devido à fonte da lupa (Arial) não estar de acordo com a ANVISA.";
+const FONTE_DA_LUPA = path.join(process.cwd(), "lib", "rotulagem", "fontes", "LiberationSansNarrow-Bold.ttf");
+const TEXTO = "Helvetica";
 
 type Fontes = { medidorNormal: Medidor; medidorNegrito: Medidor; medidorNarrow: Medidor };
 
@@ -42,33 +46,30 @@ function medidorDe(arquivo: string): Medidor {
   };
 }
 
+// Helvetica padrão: larguras e CapHeight das métricas AFM (milésimos de em).
+type FontePadrao = { layout: (texto: string) => { advanceWidth: number }; src: { capHeight: number } };
+async function medidorDaHelvetica(peso: 400 | 700): Promise<Medidor> {
+  const fonte = (Font as unknown as { getFont: (d: { fontFamily: string; fontWeight: number }) => { load: () => Promise<void>; data: FontePadrao } }).getFont({ fontFamily: TEXTO, fontWeight: peso });
+  await fonte.load();
+  const d = fonte.data;
+  const largura = (texto: string, tamanho: number) => (d.layout(texto).advanceWidth / 1000) * tamanho;
+  return { largura, larguraDoGlifo: largura, alturaDaMaiuscula: (tamanho) => (d.src.capHeight / 1000) * tamanho };
+}
+
 let fontesCarregadas: Fontes | null = null;
 
-// Fontes da rotulagem ou a lista do que falta.
-export function fontesDaRotulagem(): { fontes: Fontes } | { faltando: string[] } {
+// Fontes da rotulagem (ou o que falta, se o arquivo da lupa não estiver no
+// servidor).
+export async function fontesDaRotulagem(): Promise<{ fontes: Fontes } | { faltando: string[] }> {
   if (fontesCarregadas) return { fontes: fontesCarregadas };
-  const pasta = process.env.ROTULAGEM_FONTES_DIR;
-  if (!pasta) return { faltando: Object.values(ARQUIVOS) };
-  let nomes: string[] = [];
+  let narrow: Medidor;
   try {
-    nomes = fs.readdirSync(pasta);
+    narrow = medidorDe(FONTE_DA_LUPA);
   } catch {
-    return { faltando: Object.values(ARQUIVOS) };
+    return { faltando: [path.basename(FONTE_DA_LUPA)] };
   }
-  const achar = (nome: string) => {
-    const n = nomes.find((x) => x.toLowerCase() === nome);
-    return n ? path.join(pasta, n) : null;
-  };
-  const caminhos = Object.fromEntries(Object.entries(ARQUIVOS).map(([k, v]) => [k, achar(v)])) as Record<keyof typeof ARQUIVOS, string | null>;
-  const faltando = Object.entries(caminhos).filter(([, v]) => !v).map(([k]) => ARQUIVOS[k as keyof typeof ARQUIVOS]);
-  if (faltando.length) return { faltando };
-  Font.register({ family: "RotuloArial", fonts: [{ src: caminhos.arial! }, { src: caminhos.arialNegrito!, fontWeight: "bold" }] });
-  Font.register({ family: "RotuloNarrow", fonts: [{ src: caminhos.narrowNegrito!, fontWeight: "bold" }] });
-  fontesCarregadas = {
-    medidorNormal: medidorDe(caminhos.arial!),
-    medidorNegrito: medidorDe(caminhos.arialNegrito!),
-    medidorNarrow: medidorDe(caminhos.narrowNegrito!),
-  };
+  Font.register({ family: "RotuloNarrow", fonts: [{ src: FONTE_DA_LUPA, fontWeight: "bold" }] });
+  fontesCarregadas = { medidorNormal: await medidorDaHelvetica(400), medidorNegrito: await medidorDaHelvetica(700), medidorNarrow: narrow };
   return { fontes: fontesCarregadas };
 }
 
@@ -125,7 +126,7 @@ export function dimensoes(c: ConteudoDaEtiqueta, fontes: Fontes): DimensoesDaEti
 
 function TabelaVertical({ c, d }: { c: ConteudoDaEtiqueta; d: DimensoesDaEtiqueta }) {
   const g = d.tabela;
-  const fonte = { fontFamily: "RotuloArial", color: "#000000" } as const;
+  const fonte = { fontFamily: TEXTO, color: "#000000" } as const;
   const negrito = { ...fonte, fontWeight: "bold" } as const;
   const subtitulos = [...(c.porcoesPorEmbalagem ? [`Porções por embalagem: ${c.porcoesPorEmbalagem}`] : []), `Porção: ${c.porcaoTexto}${c.medidaCaseira ? ` (${c.medidaCaseira})` : ""}`];
   const linhaDeGrade = { height: g.alturaDaLinha, flexDirection: "row", alignItems: "center", borderBottomWidth: ALTURA.linha, borderColor: "#000000" } as const;
@@ -263,15 +264,25 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
   ];
   const margem = MARGEM_DA_ETIQUETA_MM * PT_POR_MM;
   const aviso = c.rascunho ? "RASCUNHO — DADOS PENDENTES. Não usar como rótulo final." : null;
-  const avisoTexto = (texto: string) => <Text style={{ fontFamily: "RotuloArial", fontSize: 7, color: "#b91c1c", marginBottom: 4 }}>{texto}</Text>;
+  const avisoTexto = (texto: string) => <Text style={{ fontFamily: TEXTO, fontSize: 7, color: "#b91c1c", marginBottom: 4 }}>{texto}</Text>;
+  const RODAPE_DA_FONTE = 10;
+  const CORPO_DO_AVISO = 5.5;
+  const avisoDaFonte = (largura?: number) => (
+    <Text style={{ fontFamily: TEXTO, fontSize: CORPO_DO_AVISO, lineHeight: 1.2, color: "#000000", marginTop: 3, ...(largura ? { width: largura } : {}) }}>{AVISO_DA_FONTE}</Text>
+  );
+  // Altura que um texto ocupa na largura da peça (com uma linha de folga
+  // para a quebra por palavras), para a página nunca transbordar.
+  const alturaDoTexto = (texto: string, tamanho: number, largura: number) =>
+    (Math.ceil(fontes.medidorNormal.largura(texto, tamanho) / (largura * 0.9)) + 1) * tamanho * 1.2;
 
   let paginas: React.ReactNode[];
   if (c.layout.formato === "etiqueta") {
     // Uma página por peça, do tamanho da peça (impressão em etiqueta).
     paginas = pecas.map((p, n) => (
-      <Page key={n} size={[p.tipo === "tabela" ? Math.max(c.layout.larguraMm * PT_POR_MM, p.w + 2 * margem) : p.w + 2 * margem, p.h + 2 * margem + (aviso ? 12 : 0)]} style={{ padding: margem, backgroundColor: "#ffffff" }}>
+      <Page key={n} size={[p.tipo === "tabela" ? Math.max(c.layout.larguraMm * PT_POR_MM, p.w + 2 * margem) : p.w + 2 * margem, p.h + 2 * margem + (aviso ? 4 + alturaDoTexto(aviso, 7, p.w) : 0) + 3 + alturaDoTexto(AVISO_DA_FONTE, CORPO_DO_AVISO, p.w)]} style={{ padding: margem, backgroundColor: "#ffffff" }}>
         {aviso ? avisoTexto(aviso) : null}
         {p.tipo === "tabela" ? <TabelaVertical c={c} d={d} /> : <Lupa nutrientes={c.lupa} g={d.lupa!} />}
+        {avisoDaFonte(p.w)}
       </Page>
     ));
   } else {
@@ -279,6 +290,8 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
     const m = c.layout.margemMm * PT_POR_MM;
     const esp = c.layout.espacamentoMm * PT_POR_MM + (c.layout.marcasDeCorte ? 8 * PT_POR_MM : 0);
     const topo = m + (aviso ? 12 : 0);
+    // A última faixa da página fica para o rodapé do aviso da fonte.
+    const fundo = m + RODAPE_DA_FONTE;
     const porPagina: { tipo: "tabela" | "lupa"; x: number; y: number; w: number; h: number }[][] = [[]];
     let x = m;
     let y = topo;
@@ -289,7 +302,7 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
         y += alturaDaLinha + esp;
         alturaDaLinha = 0;
       }
-      if (y + p.h > A4.altura - m + 0.01) {
+      if (y + p.h > A4.altura - fundo + 0.01) {
         porPagina.push([]);
         x = m;
         y = topo;
@@ -308,6 +321,7 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
           </View>
         ))}
         {c.layout.marcasDeCorte ? lista.map((p, i) => <MarcasDeCorte key={`m${i}`} x={p.x} y={p.y} w={p.w} h={p.h} />) : null}
+        <View style={{ position: "absolute", left: m, bottom: Math.max(6, m / 2 - 4) }}>{avisoDaFonte(A4.largura - 2 * m)}</View>
       </Page>
     ));
   }
@@ -318,7 +332,7 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
   const alturaMinimaMm = c.areaDoPainelCm2 !== null && c.areaDoPainelCm2 <= 100 ? 1 : 2;
   const proporcao = fontes.medidorNegrito.alturaDaMaiuscula(1);
   const corpo = Math.max(8, Math.ceil(((alturaMinimaMm * PT_POR_MM) / proporcao) * 10) / 10);
-  const texto = { fontFamily: "RotuloArial", color: "#000000" } as const;
+  const texto = { fontFamily: TEXTO, color: "#000000" } as const;
 
   const documento = (
     <Document title={`Rotulagem: ${c.nome}`} author="Módulo Tabela Nutricional" producer="Acompanhamento Nutricional">
@@ -342,6 +356,7 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
           Imprima a 100%, sem “ajustar à página”.
         </Text>
         <Text style={{ ...texto, fontSize: 7, color: "#6b7280", marginTop: 16 }}>{c.rodape}</Text>
+        {avisoDaFonte()}
       </Page>
       <Page size="A4" style={{ padding: 40, backgroundColor: "#ffffff" }}>
         <Text style={{ ...texto, fontWeight: "bold", fontSize: 12 }}>Memória técnica de cálculo</Text>
@@ -352,6 +367,7 @@ export async function gerarPdfDaRotulagem(c: ConteudoDaEtiqueta, fontes: Fontes)
           </Text>
         ))}
         <Text style={{ ...texto, fontSize: 7, color: "#6b7280", marginTop: 12 }}>{c.rodape}</Text>
+        {avisoDaFonte()}
       </Page>
     </Document>
   );

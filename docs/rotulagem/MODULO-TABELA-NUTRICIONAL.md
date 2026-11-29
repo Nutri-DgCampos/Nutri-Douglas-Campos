@@ -93,7 +93,7 @@ Arquivo `lib/rotulagem/calculo.ts`. É a mesma função para a prévia e a emiss
   - se não couber, a emissão é recusada, com a largura necessária. No teste, a tabela-padrão precisa de 64 mm: cabe em 70 mm e não cabe em 40 mm.
 - **Lupa:**
   - em vetor, com a geometria do Anexo XVIII: Y = altura do "A"; Z = largura visível do "I"; módulos de 3Y × 8Y; borda de 1Z; margens de 2Z; lupa inclinada 30°;
-  - em Arial Narrow negrito;
+  - em Liberation Sans Narrow negrito (equivalente livre da Arial Narrow; ver "Fontes tipográficas");
   - tamanho da fonte pela ocupação mínima do painel, dentro dos limites da faixa.
 - **A4:** número de cópias, margens, espaçamento e marcas de corte opcionais fora da arte. Quebra de página pela altura real. Imprimir a 100%.
 - **Outras páginas do PDF:**
@@ -115,9 +115,11 @@ Arquivo `lib/rotulagem/calculo.ts`. É a mesma função para a prévia e a emiss
 - **Reimpressão:** entrega o mesmo arquivo, conferido pelo hash.
 
 ### Fontes tipográficas
-A norma exige Arial ou Helvetica na tabela e **Arial Narrow** na lupa. São fontes licenciadas e não estão no repositório.
-- **Configuração:** o servidor lê `arial.ttf`, `arialbd.ttf` e `arialnb.ttf` da pasta `ROTULAGEM_FONTES_DIR`. Na produção, a pasta é `/dados/arquivos/fontes-rotulagem`, dentro do volume de arquivos.
-- **Sem as fontes:** o módulo funciona (cadastro, cálculo, prévia na tela), mas o PDF não é emitido e a tela explica o motivo.
+A norma exige Arial ou Helvetica na tabela e **Arial Narrow** na lupa. Decisão do cliente (29/11/2026):
+- **Tabela, lista e textos:** Helvetica, fonte padrão do PDF (Base 14): não é embutida e não depende de arquivo licenciado. As larguras vêm das métricas AFM do próprio gerador de PDF.
+- **Lupa:** Liberation Sans Narrow Bold 1.07.5, clone métrico livre da Arial Narrow (larguras idênticas; altura do "A" cerca de 4% menor, medida pelo cálculo da lupa). O arquivo e a licença (GPL v2 com exceção de incorporação em documentos) estão em `lib/rotulagem/fontes/`, e o build os leva ao servidor (`outputFileTracingIncludes`).
+- **Aviso:** como a lupa não usa a Arial Narrow exigida, todas as páginas do PDF trazem no rodapé, fora da arte: "Não pode ser comercializado devido à fonte da lupa (Arial) não estar de acordo com a ANVISA."
+- `ROTULAGEM_FONTES_DIR` não é mais usada.
 
 ## Testes
 
@@ -162,14 +164,7 @@ A norma exige Arial ou Helvetica na tabela e **Arial Narrow** na lupa. São font
 ## Implantação
 
 1. Deploy normal. A migração 042 cria as três tabelas e o gatilho.
-2. Para emitir PDFs, copiar as fontes licenciadas para o volume:
-   ```
-   docker exec nutri-app mkdir -p /dados/arquivos/fontes-rotulagem
-   docker cp arial.ttf    nutri-app:/dados/arquivos/fontes-rotulagem/
-   docker cp arialbd.ttf  nutri-app:/dados/arquivos/fontes-rotulagem/
-   docker cp arialnb.ttf  nutri-app:/dados/arquivos/fontes-rotulagem/
-   ```
-   As fontes precisam de licença que permita o uso no servidor e a incorporação em PDF. As fontes do Windows desta máquina foram usadas só no teste local.
+2. Desde 29/11/2026 não é preciso copiar fontes: a Helvetica é padrão do PDF e a fonte da lupa vai no build.
 
 ## Limites desta versão
 
@@ -187,7 +182,7 @@ A norma exige Arial ou Helvetica na tabela e **Arial Narrow** na lupa. São font
 - Alimentos que requerem preparo e os demais produtos com regras especiais ficam fora do escopo validado.
 
 **Tipografia**
-- A emissão final depende das fontes licenciadas no servidor.
+- A lupa usa uma fonte equivalente à Arial Narrow, e não a própria: o PDF traz o aviso de que não pode ser comercializado. Para uso comercial, seria preciso a Arial Narrow licenciada.
 
 **Natureza do resultado**
 - O sistema não certifica o produto perante a ANVISA.
