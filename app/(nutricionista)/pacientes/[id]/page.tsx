@@ -6,9 +6,9 @@ import { api } from "@/lib/api";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import { Button } from "primereact/button";
 import BotaoVoltar from "@/components/BotaoVoltar";
-import { Tag } from "primereact/tag";
 import ComparativoFotos from "@/components/ComparativoFotos";
 import { type PlanoDeTreino, nivelDoTreino, volumePorGrupo } from "@/lib/treino";
+import CartaoDoCiclo from "@/components/nutricao/CartaoDoCiclo";
 
 type Paciente = {
   id: string;
@@ -33,22 +33,12 @@ type Relatorio = {
   created_at: string;
 };
 
-type Ciclo = {
-  id: string;
-  patient_id: string;
-  start_date: string;
-  end_date: string;
-  followup_frequency: string;
-  status: string;
-  cycle_number: number;
-};
 
 export default function PacientePage() {
   const params = useParams();
   const router = useRouter();
 
   const [paciente, setPaciente] = useState<Paciente | null>(null);
-  const [cicloAtivo, setCicloAtivo] = useState<Ciclo | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [treino, setTreino] = useState<{ status: string; plano: PlanoDeTreino | null } | null>(null);
   const [relatorios, setRelatorios] = useState<Relatorio[]>([]);
@@ -135,22 +125,6 @@ export default function PacientePage() {
       setCarregando(false);
     }
 
-async function buscarCicloAtivo() {
-  const { data, error } = await api
-    .from("diet_cycles")
-    .select("*")
-    .eq("patient_id", params.id)
-    .eq("status", "ativo")
-    .maybeSingle();
-
-  if (error) {
-    console.error("Erro ao buscar ciclo ativo:", error);
-    return;
-  }
-
-  setCicloAtivo(data);
-}
-
     async function buscarTreino() {
   const { data } = await api
     .from("treinos")
@@ -179,7 +153,6 @@ async function buscarRelatorios() {
 }
 
     buscarPaciente();
-buscarCicloAtivo();
 buscarTreino();
 buscarRelatorios();
 
@@ -259,23 +232,7 @@ buscarRelatorios();
 </div>
 </div>
 
-{cicloAtivo && (
-  <div className="mb-6 rounded-2xl border border-primary-100 bg-primary-50 p-5">
-    <div className="flex items-center justify-between">
-      <div>
-        <p className="text-sm font-semibold text-primary-600">
-          Ciclo de acompanhamento
-        </p>
-
-        <p className="mt-1 text-lg font-bold text-gray-900">
-          Ciclo {cicloAtivo.cycle_number}
-        </p>
-      </div>
-
-      <Tag value="Ativo" severity="success" className="selo-status" />
-    </div>
-  </div>
-)}
+<CartaoDoCiclo pacienteId={paciente.id} />
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 lg:gap-4">
 
