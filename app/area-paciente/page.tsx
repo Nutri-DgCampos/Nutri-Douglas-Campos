@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "primereact/button";
-import AvisoDeInstalacao from "@/components/AvisoDeInstalacao";
+import CartaoDeNotificacoes from "@/components/paciente/CartaoDeNotificacoes";
 import AnelDeAdesao from "@/components/AnelDeAdesao";
 import EnvioExame from "@/components/EnvioExame";
 import FaixaDeParceiros from "@/components/FaixaDeParceiros";
@@ -21,23 +21,6 @@ import {
   situacaoDosRelatorios,
   type SituacaoDosRelatorios,
 } from "@/lib/cronograma";
-function converterChaveVapid(chave: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (chave.length % 4)) % 4);
-
-  const base64 = (chave + padding)
-    .replace(/-/g, "+")
-    .replace(/_/g, "/");
-
-  const dados = atob(base64);
-  const resultado = new Uint8Array(new ArrayBuffer(dados.length));
-
-  for (let i = 0; i < dados.length; i++) {
-    resultado[i] = dados.charCodeAt(i);
-  }
-
-  return resultado;
-}
-
 type EtapaFinal = {
   etapaFinal: boolean;
   encerramentoEm: string | null;
@@ -66,8 +49,6 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
     const [situacao, setSituacao] = useState<SituacaoDosRelatorios | null>(null);
     const [renovacaoSolicitada, setRenovacaoSolicitada] = useState(false);
     const [enviandoRenovacao, setEnviandoRenovacao] = useState(false);
-    const [ativandoNotificacoes, setAtivandoNotificacoes] = useState(false);
-    const [notificacoesAtivas, setNotificacoesAtivas] = useState(false);
     // Aluno próprio de educador físico (T7b): início só com o Treino.
     const [somenteTreino, setSomenteTreino] = useState<boolean | null>(null);
     // Etapa final da Nutrição (SPEC Renovação e encerramento, 24/11/2026):
@@ -75,22 +56,6 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
     const [etapa, setEtapa] = useState<EtapaFinal | null>(null);
     const [salvandoDecisao, setSalvandoDecisao] = useState(false);
     const [erroDecisao, setErroDecisao] = useState<string | null>(null);
-
-    // Se este aparelho já está inscrito, não oferece a ativação de novo.
-    useEffect(() => {
-      if (
-        !("Notification" in window) ||
-        !("serviceWorker" in navigator) ||
-        Notification.permission !== "granted"
-      ) {
-        return;
-      }
-
-      navigator.serviceWorker.ready
-        .then((registro) => registro.pushManager.getSubscription())
-        .then((inscricao) => setNotificacoesAtivas(inscricao !== null))
-        .catch(() => {});
-    }, []);
 
     useEffect(() => {
       if (somenteTreino !== false) return;
@@ -412,91 +377,6 @@ console.log("PACIENTE ENCONTRADO:", data);
 carregarPaciente();
 }, []);
 
-  async function ativarNotificacoes() {
-    setAtivandoNotificacoes(true);
-
-    try {
-      if (
-        !("Notification" in window) ||
-        !("serviceWorker" in navigator) ||
-        !("PushManager" in window)
-      ) {
-        avisar("Este navegador não oferece suporte a notificações push.");
-        return;
-      }
-
-      const permissao = await Notification.requestPermission();
-
-      if (permissao !== "granted") {
-        avisar("As notificações não foram autorizadas.");
-        return;
-      }
-
-      const registro = await navigator.serviceWorker.ready;
-
-      const chavePublica = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-
-      if (!chavePublica) {
-        avisar("A chave pública das notificações não foi configurada.");
-        return;
-      }
-
-      if (!paciente?.id) {
-        avisar("Não foi possível identificar o paciente.");
-        return;
-      }
-
-      const inscricaoExistente = await registro.pushManager.getSubscription();
-
-      const inscricao =
-        inscricaoExistente ??
-        (await registro.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: converterChaveVapid(chavePublica),
-        }));
-
-      const dadosInscricao = inscricao.toJSON();
-
-      if (
-        !dadosInscricao.endpoint ||
-        !dadosInscricao.keys?.p256dh ||
-        !dadosInscricao.keys?.auth
-      ) {
-        avisar("Não foi possível obter os dados da inscrição push.");
-        return;
-      }
-
-      const { error: erroCadastro } = await api
-        .from("push_subscriptions")
-        .upsert(
-          {
-            patient_id: paciente.id,
-            endpoint: dadosInscricao.endpoint,
-            p256dh: dadosInscricao.keys.p256dh,
-            auth_key: dadosInscricao.keys.auth,
-            updated_at: new Date().toISOString(),
-          },
-          {
-            onConflict: "endpoint",
-          }
-        );
-
-      if (erroCadastro) {
-        console.error("Erro ao cadastrar dispositivo:", erroCadastro);
-        avisar("Não foi possível cadastrar este dispositivo.");
-        return;
-      }
-
-      setNotificacoesAtivas(true);
-      avisar("Notificações ativadas e dispositivo cadastrado com sucesso!");
-    } catch (erro) {
-      console.error("Erro ao preparar notificações:", erro);
-      avisar("Não foi possível preparar as notificações.");
-    } finally {
-      setAtivandoNotificacoes(false);
-    }
-  }
-
   const primeiroNome = paciente?.name?.trim().split(/\s+/)[0];
   // Com o último relatório aberto (inclusive por liberação), a mensagem não
   // pode dizer que tudo foi concluído.
@@ -568,9 +448,6 @@ carregarPaciente();
         primeiroNome={primeiroNome}
         pacienteId={paciente?.id ?? null}
         devolutivaNova={devolutivaDoTreino}
-        notificacoesAtivas={notificacoesAtivas}
-        ativandoNotificacoes={ativandoNotificacoes}
-        onAtivarNotificacoes={ativarNotificacoes}
         onSair={sair}
       />
     );
@@ -612,8 +489,6 @@ carregarPaciente();
 
         {/* Faixa com os parceiros cadastrados (uma vez por sessão). */}
         <FaixaDeParceiros />
-
-        <AvisoDeInstalacao />
 
         {/* Relatório da semana: a ação principal do paciente. */}
         <section
@@ -802,34 +677,10 @@ carregarPaciente();
           </section>
         )}
 
-        <section className="cartao mt-4 flex items-center gap-4 p-4">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-atencao-50 text-atencao-700">
-            <i className="pi pi-bell text-lg" aria-hidden />
-          </span>
-
-          <div className="min-w-0 flex-1">
-            <h2 className="font-semibold text-gray-900">
-              Notificações do acompanhamento
-            </h2>
-            <p className="text-sm text-gray-500">
-              {notificacoesAtivas
-                ? "Este aparelho já recebe os avisos."
-                : "Receba um aviso no celular quando chegar o momento de responder ao seu relatório nutricional."}
-            </p>
-
-            {!notificacoesAtivas && (
-              <Button
-                type="button"
-                label="Ativar notificações"
-                size="small"
-                outlined
-                loading={ativandoNotificacoes}
-                className="mt-3"
-                onClick={ativarNotificacoes}
-              />
-            )}
-          </div>
-        </section>
+        <CartaoDeNotificacoes
+          titulo="Notificações do acompanhamento"
+          convite="Receba um aviso no celular quando chegar o momento de responder ao seu relatório nutricional."
+        />
 
         <button
           type="button"

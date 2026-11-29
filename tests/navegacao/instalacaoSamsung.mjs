@@ -1,4 +1,4 @@
-// Aviso "Instale o aplicativo" no Samsung Internet (04/11/2026): o Play
+// Orientação de instalação no Samsung Internet (04/11/2026): o Play
 // Protect do Android 14+ bloqueia o app gerado por esse navegador; o aviso
 // orienta a instalar pelo Chrome. Ver LEIA-ME.md para rodar.
 import { chromium } from "playwright-core";
@@ -32,10 +32,13 @@ async function abrir(agente) {
 }
 
 const s = await abrir(SAMSUNG);
-const aviso = s.pagina.getByRole("region", { name: "Instalar o aplicativo" });
+// Balão de instalação e notificações (SPEC 28/11/2026): a orientação fica em
+// "Como instalar", dentro do balão.
+const aviso = s.pagina.getByRole("dialog");
 await aviso.waitFor({ timeout: 15000 }).catch(() => undefined);
-conferir("Samsung Internet: o aviso orienta a usar o Chrome", (await aviso.getByText("Google Chrome").count()) === 1, null);
-conferir("Samsung Internet: sem o botão Instalar", (await aviso.getByRole("button", { name: "Instalar" }).count()) === 0, null);
+await aviso.getByRole("button", { name: "Como instalar" }).click();
+conferir("Samsung Internet: o balão orienta a usar o Chrome", (await aviso.getByText("Google Chrome").count()) === 1, null);
+conferir("Samsung Internet: sem o botão Instalar aplicativo", (await aviso.getByRole("button", { name: "Instalar aplicativo" }).count()) === 0, null);
 const link = await aviso.getByRole("link", { name: "Abrir no Chrome" }).getAttribute("href").catch(() => null);
 conferir("link abre a mesma página no Chrome", /^intent:\/\/localhost:3100\/area-paciente#Intent;scheme=http;package=com\.android\.chrome;/.test(link ?? ""), link);
 await s.pagina.screenshot({ path: path.join(PASTA, "instalacao-samsung.png"), fullPage: true });

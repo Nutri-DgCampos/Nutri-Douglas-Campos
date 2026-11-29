@@ -7,6 +7,7 @@
 // (15/11) no editor, no Meu treino e no PDF; precisa do pypdf (LEIA-ME.md).
 // Ver LEIA-ME.md para rodar (com --limpar).
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,6 +44,7 @@ limpar();
 async function sessao(email, senha, largura = 1440) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("console", (m) => m.type() === "error" && /same key|unique "key"/.test(m.text()) && erros.push(m.text().slice(0, 200)));

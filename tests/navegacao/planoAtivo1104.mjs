@@ -3,6 +3,7 @@
 // estado do ciclo, monta três semanas vencidas e restaura tudo no fim.
 // Ver LEIA-ME.md para rodar.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,6 +53,7 @@ sql(`update diet_cycles set start_date = '${SEG}'::date - 21, end_date = '${SEG}
 async function sessao(email, senha, largura = 1400) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

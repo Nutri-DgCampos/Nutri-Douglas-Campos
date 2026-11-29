@@ -3,17 +3,14 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "primereact/button";
-import AvisoDeInstalacao from "@/components/AvisoDeInstalacao";
 import EnvioTreino from "@/components/EnvioTreino";
+import CartaoDeNotificacoes from "@/components/paciente/CartaoDeNotificacoes";
 import EncerramentoDoTreino from "@/components/treino/EncerramentoDoTreino";
 
 type Props = {
   primeiroNome: string | undefined;
   pacienteId: string | null;
   devolutivaNova: boolean;
-  notificacoesAtivas: boolean;
-  ativandoNotificacoes: boolean;
-  onAtivarNotificacoes: () => void;
   onSair: () => void;
 };
 
@@ -24,9 +21,6 @@ export default function InicioDoAlunoDoTreino({
   primeiroNome,
   pacienteId,
   devolutivaNova,
-  notificacoesAtivas,
-  ativandoNotificacoes,
-  onAtivarNotificacoes,
   onSair,
 }: Props) {
   const router = useRouter();
@@ -94,8 +88,6 @@ export default function InicioDoAlunoDoTreino({
           </div>
         </header>
 
-        <AvisoDeInstalacao />
-
         {/* Encerramento do plano (sete dias finais do contrato). */}
         <div className="mt-6 space-y-4 empty:hidden">
           <EncerramentoDoTreino />
@@ -126,30 +118,7 @@ export default function InicioDoAlunoDoTreino({
 
         {pacienteId && <EnvioTreino pacienteId={pacienteId} />}
 
-        <section className="cartao mt-4 flex items-center gap-4 p-4">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-atencao-50 text-atencao-700">
-            <i className="pi pi-bell text-lg" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="font-semibold text-gray-900">Notificações do treino</h2>
-            <p className="text-sm text-gray-500">
-              {notificacoesAtivas
-                ? "Este aparelho já recebe os avisos."
-                : "Receba um aviso no celular quando chegar a devolutiva do seu Personal Trainer."}
-            </p>
-            {!notificacoesAtivas && (
-              <Button
-                type="button"
-                label="Ativar notificações"
-                size="small"
-                outlined
-                loading={ativandoNotificacoes}
-                className="mt-3"
-                onClick={onAtivarNotificacoes}
-              />
-            )}
-          </div>
-        </section>
+        <CartaoDeNotificacoes titulo="Notificações do treino" convite="Receba um aviso no celular quando chegar a devolutiva do seu Personal Trainer." />
       </div>
 
       <p className="mt-6 text-center text-sm">

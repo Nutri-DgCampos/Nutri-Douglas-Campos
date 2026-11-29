@@ -1,5 +1,6 @@
 // Fumaça: as telas principais abrem sem erro de página nem erro 500 de API.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 
 const B = "http://localhost:3100";
@@ -11,6 +12,7 @@ let falhas = 0;
 async function percorrer(email, senha, rotas, largura) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   let erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

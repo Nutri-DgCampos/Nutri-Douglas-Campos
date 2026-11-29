@@ -1,5 +1,6 @@
 // Módulo de Treino, etapa T1: prescrição × registro do aluno.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,6 +53,7 @@ sql(`insert into treino_exercicios_registro (sessao_id, indice, nome, chave, ser
 async function sessao(email, senha, largura) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

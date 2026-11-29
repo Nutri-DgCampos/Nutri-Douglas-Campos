@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { NavegacaoPaciente } from "@/components/Navegacao";
 import RegistrarAcesso from "@/components/RegistrarAcesso";
+import BalaoDoAparelho from "@/components/paciente/BalaoDoAparelho";
 import { api } from "@/lib/api";
 import { loginComVolta } from "@/lib/voltar";
 
@@ -56,8 +57,11 @@ export default function AreaPacienteLayout({
   return (
     <div className="estrutura-paciente">
       <RegistrarAcesso />
-      {children}
-      <NavegacaoPaciente somenteTreino={somenteTreino} />
+      {/* Balão de instalação e notificações: uma instância por acesso. */}
+      <BalaoDoAparelho>
+        {children}
+        <NavegacaoPaciente somenteTreino={somenteTreino} />
+      </BalaoDoAparelho>
     </div>
   );
 }

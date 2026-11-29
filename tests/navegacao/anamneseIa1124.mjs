@@ -19,6 +19,7 @@
 // Rode com o next dev na 3100 com IA_SIMULADA=1 e IA_SIMULADA_REGISTRO, e
 // esta mesma variável exportada aqui (LEIA-ME.md).
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -68,6 +69,7 @@ const navegador = await chromium.launch({ channel: "msedge", headless: true });
 async function sessao(email, senha, largura = 1400) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

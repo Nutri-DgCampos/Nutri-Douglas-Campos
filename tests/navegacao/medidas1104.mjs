@@ -2,6 +2,7 @@
 // (04/11/2026: peso "76500" dava só "Erro ao salvar relatório").
 // Ver LEIA-ME.md para rodar.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 
 const B = "http://localhost:3100";
@@ -17,6 +18,7 @@ const antes = sql(`select count(*) from patient_reports where patient_id = '${P}
 
 const contexto = await navegador.newContext({ viewport: { width: 420, height: 900 }, locale: "pt-BR" });
 const pagina = await contexto.newPage();
+await fecharBalaoDoAparelho(pagina);
 const erros = [];
 pagina.on("pageerror", (e) => erros.push(e.message));
 await pagina.goto(`${B}/login`, { waitUntil: "networkidle" });

@@ -17,6 +17,7 @@
 // teste.educador.e1124@local.test, teste.outro.e1124@local.test e
 // teste.aluno.e1124@local.test. Rode com o next dev na 3100 (LEIA-ME.md).
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,7 @@ const navegador = await chromium.launch({ channel: "msedge", headless: true });
 async function sessao(email, senha, largura = 1400) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

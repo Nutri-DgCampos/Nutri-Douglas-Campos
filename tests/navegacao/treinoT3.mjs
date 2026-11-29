@@ -1,6 +1,7 @@
 // Módulo de Treino, etapa T3: relatório semanal, devolutiva, atraso e lista
 // de atenção. Ver LEIA-ME.md para rodar (com --limpar).
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -75,6 +76,7 @@ sql(`insert into treino_desconfortos (patient_id, prescricao_id, dia, data, regi
 async function entrar(email, senha, largura) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

@@ -4,6 +4,7 @@
 // estrelas das fotos só para ver).
 // Rode com ARQUIVOS_DIR igual à do servidor (fotos). Ver LEIA-ME.md.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,7 @@ limpar();
 async function sessao(email, senha, largura = 1400) {
   const contexto = await navegador.newContext({ viewport: { width: largura, height: 900 }, locale: "pt-BR" });
   const pagina = await contexto.newPage();
+  await fecharBalaoDoAparelho(pagina);
   const erros = [];
   pagina.on("pageerror", (e) => erros.push(e.message));
   pagina.on("response", (r) => {

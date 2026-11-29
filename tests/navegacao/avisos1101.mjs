@@ -2,6 +2,7 @@
 // Ver LEIA-ME.md para rodar. Não envia push de verdade: o aparelho de teste
 // usa um endereço .invalid, que nunca existe na internet.
 import { chromium } from "playwright-core";
+import { fecharBalaoDoAparelho } from "./balaoDoAparelho.mjs";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -50,6 +51,7 @@ const arquivos = [1, 2, 3].map((n) => {
 });
 const a = await navegador.newContext({ viewport: { width: 390, height: 900 }, locale: "pt-BR" });
 const pa = await a.newPage();
+await fecharBalaoDoAparelho(pa);
 await pa.goto(`${B}/login`, { waitUntil: "networkidle" });
 await pa.fill('input[type="email"]', "teste.paciente@local.test");
 await pa.fill('input[type="password"]', "654987");
@@ -83,6 +85,7 @@ conferir("texto = nome completo + tipo do evento, nada clínico", textos === `${
 // --- Nutricionista: sino, leitura e destino ----------------------------------
 const n = await navegador.newContext({ viewport: { width: 1400, height: 900 }, locale: "pt-BR" });
 const pn = await n.newPage();
+await fecharBalaoDoAparelho(pn);
 const erros = [];
 pn.on("pageerror", (e) => erros.push(e.message));
 pn.on("response", (r) => {
@@ -125,6 +128,7 @@ if (idOutro) {
 const idRelatorio = sql(`select id from notificacoes_profissionais where patient_id = '${P}' and tipo = 'relatorio' and usuario_id = '${NUTRI}';`);
 const s = await navegador.newContext({ viewport: { width: 390, height: 900 }, locale: "pt-BR" });
 const ps = await s.newPage();
+await fecharBalaoDoAparelho(ps);
 await ps.goto(`${B}/avisos/${idRelatorio}`, { waitUntil: "networkidle" });
 conferir("link sem sessão vai para o login", ps.url().includes("/login?voltar="), ps.url());
 conferir("nada é marcado sem login", sql(`select (lido_em is null)::text from notificacoes_profissionais where id = '${idRelatorio}';`) === "true", null);
@@ -160,6 +164,7 @@ conferir("remover o aparelho não apaga o histórico", sql(`select count(*) from
 // Paciente e educador não leem o sino do nutricionista.
 const p2 = await navegador.newContext();
 const pp = await p2.newPage();
+await fecharBalaoDoAparelho(pp);
 await pp.goto(`${B}/login`, { waitUntil: "networkidle" });
 await pp.fill('input[type="email"]', "teste.paciente@local.test");
 await pp.fill('input[type="password"]', "654987");
