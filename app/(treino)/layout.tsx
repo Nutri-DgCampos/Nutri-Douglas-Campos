@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { redirecionarAoLogin } from "@/lib/servidor/login";
 import { NavegacaoNutri } from "@/components/Navegacao";
 import { obterPool } from "@/lib/servidor/banco";
 import { obterContexto } from "@/lib/servidor/sessao";
@@ -24,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function TreinoLayout({ children }: { children: React.ReactNode }) {
   const contexto = await obterContexto({ permitirSenhaProvisoria: true });
 
-  if (!contexto) redirect("/login");
+  if (!contexto) return redirecionarAoLogin();
   if (contexto.deveTrocarSenha) redirect("/trocar-senha");
   if (contexto.pacienteId) redirect("/area-paciente");
 

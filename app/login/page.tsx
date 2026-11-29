@@ -10,6 +10,7 @@ import { Password } from "primereact/password";
 import PainelDeEntrada from "@/components/PainelDeEntrada";
 import { api } from "@/lib/api";
 import { avisar } from "@/lib/avisos";
+import { destinoDeVolta } from "@/lib/voltar";
 
 export default function Login() {
   const router = useRouter();
@@ -94,14 +95,11 @@ export default function Login() {
       .eq("auth_user_id", user.id)
       .maybeSingle();
 
-    // Link de aviso (sino ou push) aberto sem sessão: volta para ele.
-    const voltar = new URLSearchParams(window.location.search).get("voltar");
-    if (!paciente && voltar && /^\/avisos\/[0-9a-f-]{36}$/i.test(voltar)) {
-      router.push(voltar);
-      return;
-    }
-
-    router.push(paciente ? "/area-paciente" : "/");
+    // Link aberto sem sessão (ficha, relatório, aviso do sino ou push): volta
+    // para ele, se for um caminho interno permitido a este perfil. Sem link,
+    // a entrada padrão (o educador segue de "/" para o seu início).
+    const voltar = destinoDeVolta(new URLSearchParams(window.location.search).get("voltar"), Boolean(paciente));
+    router.push(voltar ?? (paciente ? "/area-paciente" : "/"));
   }
 
   async function recuperarSenha() {

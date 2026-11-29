@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { redirecionarAoLogin } from "@/lib/servidor/login";
 import { NavegacaoNutri } from "@/components/Navegacao";
 import { obterContexto } from "@/lib/servidor/sessao";
 import { PAPEL_EDUCADOR } from "@/lib/servidor/treinoAcesso";
@@ -9,11 +10,11 @@ import { PAPEL_EDUCADOR } from "@/lib/servidor/treinoAcesso";
 export default async function NutricionistaLayout({ children }: { children: React.ReactNode }) {
   const contexto = await obterContexto({ permitirSenhaProvisoria: true });
 
-  if (!contexto) redirect("/login");
+  if (!contexto) return redirecionarAoLogin();
   if (contexto.deveTrocarSenha) redirect("/trocar-senha");
   if (contexto.pacienteId) redirect("/area-paciente");
   // Educador físico: só o Módulo de Treino.
-  if (contexto.papel === PAPEL_EDUCADOR) redirect("/treino");
+  if (contexto.papel === PAPEL_EDUCADOR) redirect("/treino/inicio");
 
   return (
     <div className="estrutura-nutri">

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "primereact/button";
 import { IconField } from "primereact/iconfield";
 import { InputIcon } from "primereact/inputicon";
@@ -40,7 +40,18 @@ function semAcento(texto: string) {
 // alunos do profissional (o administrador vê todos os da clínica). O educador
 // cadastra os próprios alunos aqui (T7b).
 export default function TreinoPage() {
+  return (
+    <Suspense>
+      <ListaDoTreino />
+    </Suspense>
+  );
+}
+
+function ListaDoTreino() {
   const router = useRouter();
+  // ?filtro=ativos (cartão "Alunos ativos" do início): só alunos com cadastro
+  // não desativado, o mesmo critério do indicador.
+  const soAtivos = useSearchParams().get("filtro") === "ativos";
   const [novoAluno, setNovoAluno] = useState(false);
   const [dados, setDados] = useState<{ admin: boolean; alunos: Aluno[]; desconfortos: DesconfortoNaTela[] } | null>(null);
   const [busca, setBusca] = useState("");
@@ -54,8 +65,24 @@ export default function TreinoPage() {
 
   const alunos = useMemo(() => {
     const termo = semAcento(busca.trim());
-    return (dados?.alunos ?? []).filter((a) => !termo || semAcento(a.nome).includes(termo));
-  }, [dados, busca]);
+    return (dados?.alunos ?? []).filter((a) => (!soAtivos || !a.desativado) && (!termo || semAcento(a.nome).includes(termo)));
+  }, [dados, busca, soAtivos]);
+
+  // Âncoras vindas do início (#relatorios, #atencao): o painel carrega depois
+  // da navegação, então rola quando a seção aparecer.
+  useEffect(() => {
+    const alvo = window.location.hash.slice(1);
+    if (!alvo) return;
+    let tentativas = 0;
+    const t = setInterval(() => {
+      const el = document.getElementById(alvo);
+      if (el || ++tentativas > 40) {
+        clearInterval(t);
+        el?.scrollIntoView({ block: "start" });
+      }
+    }, 100);
+    return () => clearInterval(t);
+  }, []);
 
   function visto(id: string) {
     setDados((atual) =>
@@ -129,8 +156,19 @@ export default function TreinoPage() {
             <section className="cartao p-5" aria-label="Alunos">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-bold text-gray-900">
-                  Alunos <span className="font-normal text-gray-500">({dados.alunos.length})</span>
+                  Alunos <span className="font-normal text-gray-500">({soAtivos ? alunos.length : dados.alunos.length})</span>
                 </h2>
+                {soAtivos ? (
+                  <button
+                    type="button"
+                    onClick={() => router.replace("/treino")}
+                    className="flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-sm font-semibold text-primary-800 hover:bg-primary-100"
+                    aria-label="Remover filtro: só alunos ativos"
+                  >
+                    Só ativos
+                    <i className="pi pi-times text-xs" aria-hidden />
+                  </button>
+                ) : null}
                 <IconField iconPosition="left" className="w-full sm:w-72">
                   <InputIcon className="pi pi-search" />
                   <InputText value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar aluno" className="w-full" aria-label="Buscar aluno" />

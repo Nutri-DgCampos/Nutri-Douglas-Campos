@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { NavegacaoPaciente } from "@/components/Navegacao";
 import RegistrarAcesso from "@/components/RegistrarAcesso";
 import { api } from "@/lib/api";
+import { loginComVolta } from "@/lib/voltar";
 
 // Aluno próprio de educador físico (T7b) usa só estas telas.
 const TELAS_DO_ALUNO_DO_TREINO = ["/area-paciente", "/area-paciente/treino", "/area-paciente/relatorios"];
@@ -32,7 +33,7 @@ export default function AreaPacienteLayout({
         return;
       }
       if (!user) {
-        router.replace("/login");
+        router.replace(loginComVolta(`${window.location.pathname}${window.location.search}`));
       } else if (user.deveTrocarSenha) {
         router.replace("/trocar-senha");
       } else {

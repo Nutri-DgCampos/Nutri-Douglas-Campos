@@ -213,7 +213,9 @@ export default function AlunoNoTreinoPage() {
                 <DadosFisicosDoAluno alunoId={painel.aluno.id} />
               )}
 
-              <PlanoEPagamento alunoId={painel.aluno.id} />
+              <div id="contratos" className="scroll-mt-20">
+                <PlanoEPagamento alunoId={painel.aluno.id} />
+              </div>
 
               <AcompanhamentoSemanal alunoId={painel.aluno.id} admin={painel.admin} />
 

@@ -13,6 +13,8 @@ type Item = {
   destino: string;
   // Rotas que também marcam este item como atual.
   prefixos?: string[];
+  // Rotas sob o destino que pertencem a outro item.
+  excluir?: string[];
 };
 
 function atual(caminho: string, item: Item) {
@@ -23,7 +25,8 @@ function atual(caminho: string, item: Item) {
     );
   }
 
-  return caminho.startsWith(item.destino);
+  const prefixo = (lista?: string[]) => (lista ?? []).some((p) => caminho.startsWith(p));
+  return (caminho.startsWith(item.destino) && !prefixo(item.excluir)) || prefixo(item.prefixos);
 }
 
 // Ambiente do educador físico: "Solução Fit DLC" (SPEC 06/11, item 6). Só a
@@ -75,14 +78,20 @@ const ABAS_CELULAR = [INICIO, PACIENTES, RELATORIOS, DIETAS];
 const MENU_MAIS = [NUTRICAO, TABELA_NUTRICIONAL, TREINO, PAGAMENTOS, EXAMES, PARCEIROS, ALERTAS];
 
 // Educador físico: só o Módulo de Treino.
-const TREINO_EDUCADOR: Item = { rotulo: "Alunos", icone: "pi-bolt", destino: "/treino" };
+// Início do educador (SPEC 28/11/2026): primeiro item, antes de Alunos.
+const INICIO_EDUCADOR: Item = { rotulo: "Início", icone: "pi-home", destino: "/treino/inicio", prefixos: ["/treino/comprovantes"] };
+const TREINO_EDUCADOR: Item = { rotulo: "Alunos", icone: "pi-bolt", destino: "/treino", excluir: ["/treino/inicio", "/treino/comprovantes", "/treino/planos", "/treino/perfil"] };
 // Identidade dos PDFs do educador (T6, R8).
 const PERFIL_EDUCADOR: Item = { rotulo: "Meu perfil", icone: "pi-id-card", destino: "/treino/perfil" };
 // Planos, preços e tolerância do educador (T8, G1–G4).
 const PLANOS_EDUCADOR: Item = { rotulo: "Planos", icone: "pi-wallet", destino: "/treino/planos" };
 const MENUS = {
   admin: { lateral: MENU_LATERAL, abas: ABAS_CELULAR, mais: MENU_MAIS },
-  educador: { lateral: [TREINO_EDUCADOR, PLANOS_EDUCADOR, PERFIL_EDUCADOR], abas: [TREINO_EDUCADOR, PLANOS_EDUCADOR, PERFIL_EDUCADOR], mais: [] as Item[] },
+  educador: {
+    lateral: [INICIO_EDUCADOR, TREINO_EDUCADOR, PLANOS_EDUCADOR, PERFIL_EDUCADOR],
+    abas: [INICIO_EDUCADOR, TREINO_EDUCADOR, PLANOS_EDUCADOR, PERFIL_EDUCADOR],
+    mais: [] as Item[],
+  },
 };
 
 export function NavegacaoNutri({ perfil = "admin" }: { perfil?: "admin" | "educador" }) {

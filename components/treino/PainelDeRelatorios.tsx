@@ -31,7 +31,7 @@ export default function PainelDeRelatorios({ somentePendentes = false }: { somen
 
   return (
     <div className={somentePendentes ? "" : "grid gap-6 lg:grid-cols-2"}>
-      <section className="cartao p-5" aria-label="Relatórios semanais pendentes">
+      <section id="relatorios" className="cartao scroll-mt-20 p-5" aria-label="Relatórios semanais pendentes">
         <h2 className="font-bold text-gray-900">
           Relatórios semanais <span className="ml-1 rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800">Treino</span>
         </h2>
@@ -68,7 +68,7 @@ export default function PainelDeRelatorios({ somentePendentes = false }: { somen
       </section>
 
       {somentePendentes ? null : (
-      <section className="cartao p-5" aria-label="Lista de atenção">
+      <section id="atencao" className="cartao scroll-mt-20 p-5" aria-label="Lista de atenção">
         <h2 className="font-bold text-gray-900">Lista de atenção</h2>
         <p className="text-xs text-gray-500">Duas semanas seguidas com a mesma causa, em cada modalidade. Semanas em pausa não contam.</p>
         {painel.atencao.length === 0 ? (

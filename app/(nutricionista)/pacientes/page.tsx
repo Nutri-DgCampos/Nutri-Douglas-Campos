@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import { Button } from "primereact/button";
 import { IconField } from "primereact/iconfield";
@@ -25,7 +25,21 @@ import {
 
 type Filtro = "todos" | Situacao | (typeof FAIXAS)[number]["faixa"] | "sem_registro";
 
+// Status de cadastro aceitos no filtro da URL (?status=Ativo, cartão
+// "Pacientes ativos" do início).
+const STATUS_DO_CADASTRO = ["Ativo", "Pendente", "Cancelado"];
+
 export default function PacientesPage() {
+  return (
+    <Suspense>
+      <ListaDePacientes />
+    </Suspense>
+  );
+}
+
+function ListaDePacientes() {
+  const pedido = useSearchParams().get("status");
+  const status = pedido && STATUS_DO_CADASTRO.includes(pedido) ? pedido : null;
     const [pacientes, setPacientes] = useState<any[]>([]);
 const [busca, setBusca] = useState("");
 const [engajamento, setEngajamento] = useState<Record<string, Engajamento>>({});
@@ -191,6 +205,7 @@ try {
   }
 
   const pacientesFiltrados = pacientes
+    .filter((paciente) => !status || paciente.payment_status === status)
     .filter((paciente) => paciente.name?.toLowerCase().includes(busca.toLowerCase()))
     .filter((paciente) => {
       if (filtro === "todos") return true;
@@ -343,6 +358,17 @@ try {
             />
             Mais tempo sem acessar primeiro
           </label>
+          {status ? (
+            <button
+              type="button"
+              onClick={() => router.replace("/pacientes")}
+              className="flex items-center gap-1 rounded-full bg-primary-50 px-3 py-1 text-sm font-semibold text-primary-800 hover:bg-primary-100"
+              aria-label={`Remover filtro: status ${status}`}
+            >
+              Status: {status}
+              <i className="pi pi-times text-xs" aria-hidden />
+            </button>
+          ) : null}
         </div>
 
         <ul className="cartao mt-4 divide-y divide-gray-200">

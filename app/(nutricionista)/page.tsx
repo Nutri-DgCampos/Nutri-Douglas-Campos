@@ -4,21 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
-import { Button } from "primereact/button";
-import { InputTextarea } from "primereact/inputtextarea";
 import { Message } from "primereact/message";
 import CabecalhoPagina from "@/components/CabecalhoPagina";
+import CartaoDoInicio from "@/components/inicio/CartaoDoInicio";
+import MensagemPersonalizada from "@/components/inicio/MensagemPersonalizada";
 
-type Paciente = {
-  id: string;
-  name: string;
-  phone: string | null;
-  objective: string | null;
-  plan: string;
-  payment_status: string;
-  important_note: string | null;
-  created_at: string;
-};
+const MENSAGEM_PADRAO =
+  "Olá! Seu relatório nutricional está disponível para preenchimento. Acesse o Acompanhamento Nutricional e envie suas respostas dentro do prazo.";
 
 export default function Home() {
   async function enviarNotificacaoTeste() {
@@ -70,32 +62,16 @@ try {
 }
 
 
-const [mensagemPersonalizada, setMensagemPersonalizada] = useState(
-  "Olá! Seu relatório nutricional está disponível para preenchimento. Acesse o Acompanhamento Nutricional e envie suas respostas dentro do prazo."
-);
-
-const [enviandoNotificacaoPersonalizada, setEnviandoNotificacaoPersonalizada] =
-  useState(false);
-
-async function enviarNotificacaoPersonalizada() {
-  const mensagem = mensagemPersonalizada.trim();
-
-  if (!mensagem || mensagem.length > 300) {
-    avisar("Informe uma mensagem de até 300 caracteres.");
-    return;
-  }
-
-  if (enviandoNotificacaoPersonalizada) return;
-
+// Envio da Nutrição (inalterado): todos os pacientes com notificações. O
+// texto continua no campo depois do envio (devolve false).
+async function enviarNotificacaoPersonalizada(mensagem: string) {
   const confirmar = await pedirConfirmacao(
     "Esta mensagem será enviada para TODOS os pacientes com notificações ativadas.\n\n" +
       mensagem +
       "\n\nDeseja confirmar o envio?"
   );
 
-  if (!confirmar) return;
-
-  setEnviandoNotificacaoPersonalizada(true);
+  if (!confirmar) return false;
 
   try {
     const {
@@ -105,7 +81,7 @@ async function enviarNotificacaoPersonalizada() {
 
     if (erroSessao || !session) {
       avisar("Faça login como nutricionista.");
-      return;
+      return false;
     }
 
     const resposta = await fetch(
@@ -123,20 +99,22 @@ async function enviarNotificacaoPersonalizada() {
 
     if (!resposta.ok || !resultado.success) {
       avisar(resultado.error || "Erro ao enviar notificações.");
-      return;
+      return false;
     }
 
     avisar(resultado.message || "Envio concluído.");
   } catch (erro) {
     console.error("Erro ao enviar notificações:", erro);
     avisar("Não foi possível enviar as notificações.");
-  } finally {
-    setEnviandoNotificacaoPersonalizada(false);
   }
+  return false;
 }
 
 
-  const [pacientes, setPacientes] = useState<Paciente[]>([]);
+  // Pacientes ativos (SPEC 28/11/2026): contagem agregada no servidor, só
+  // payment_status exatamente "Ativo"; a API já restringe aos cadastros da
+  // clínica (sem alunos próprios de educadores).
+  const [pacientesAtivos, setPacientesAtivos] = useState<number | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
 
@@ -343,24 +321,48 @@ useEffect(() => {
 }, []);
 
   useEffect(() => {
-    async function carregarPacientes() {
-      const { data, error } = await api
-        .from("patients")
-        .select("*")
-        .order("created_at", { ascending: false });
+    let ativo = true;
+    let emAndamento = false;
 
-      if (error) {
-        console.error(error);
-        setErro("Não foi possível carregar os pacientes.");
-        setCarregando(false);
-        return;
+    async function carregarPacientesAtivos() {
+      if (emAndamento) return;
+      emAndamento = true;
+      try {
+        const { count, error } = await api
+          .from("patients")
+          .select("id", { count: "exact", head: true })
+          .eq("payment_status", "Ativo");
+        if (error) throw error;
+        if (ativo) {
+          setPacientesAtivos(count ?? 0);
+          setErro("");
+        }
+      } catch (error) {
+        console.error("Erro ao contar pacientes ativos:", error);
+        if (ativo) {
+          setPacientesAtivos(null);
+          setErro("Não foi possível carregar os pacientes ativos.");
+        }
+      } finally {
+        emAndamento = false;
+        if (ativo) setCarregando(false);
       }
-
-      setPacientes(data ?? []);
-      setCarregando(false);
     }
 
-    carregarPacientes();
+    function atualizarAoVoltar() {
+      if (document.visibilityState === "visible") carregarPacientesAtivos();
+    }
+
+    carregarPacientesAtivos();
+    const intervalo = setInterval(atualizarAoVoltar, 60000);
+    document.addEventListener("visibilitychange", atualizarAoVoltar);
+    window.addEventListener("focus", atualizarAoVoltar);
+    return () => {
+      ativo = false;
+      clearInterval(intervalo);
+      document.removeEventListener("visibilitychange", atualizarAoVoltar);
+      window.removeEventListener("focus", atualizarAoVoltar);
+    };
   }, []);
 
   
@@ -403,37 +405,31 @@ useEffect(() => {
         />
 
         <section className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-          <Card
-            titulo="Pacientes"
-            valor={carregando ? "..." : String(pacientes.length)}
+          <CartaoDoInicio
+            titulo="Pacientes ativos"
+            valor={carregando ? "carregando" : pacientesAtivos === null ? "falha" : pacientesAtivos}
             icone="pi-users"
-            destino="/pacientes"
+            destino="/pacientes?status=Ativo"
           />
 
-          <Card
+          <CartaoDoInicio
             titulo="Relatórios recebidos"
-            valor={
-              carregandoRelatorios
-                ? "..."
-                : erroRelatorios
-                  ? "—"
-                  : String(relatoriosRecebidos)
-            }
+            valor={carregandoRelatorios ? "carregando" : erroRelatorios ? "falha" : relatoriosRecebidos}
             icone="pi-chart-bar"
             destino="/relatorios"
           />
 
-          <Card
+          <CartaoDoInicio
             titulo="Não responderam"
-            valor={carregandoAtrasados ? "..." : String(naoResponderam)}
+            valor={carregandoAtrasados ? "carregando" : naoResponderam}
             icone="pi-clock"
             destino="/alertas"
             atencao={!carregandoAtrasados && naoResponderam > 0}
           />
 
-          <Card
+          <CartaoDoInicio
             titulo="Pagamentos recebidos"
-            valor={carregando ? "..." : String(pagamentosPendentes)}
+            valor={carregando ? "carregando" : pagamentosPendentes}
             icone="pi-wallet"
             destino="/pagamentos"
           />
@@ -451,82 +447,13 @@ useEffect(() => {
           />
         )}
 
-        <section className="cartao mt-6 p-5 lg:p-6">
-          <h2 className="text-xl font-bold text-gray-900">
-            Enviar notificação personalizada
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-600">
-            Escreva uma mensagem para enviar aos pacientes que possuem
-            notificações ativadas.
-          </p>
-
-          <InputTextarea
-            value={mensagemPersonalizada}
-            onChange={(e) => setMensagemPersonalizada(e.target.value)}
-            maxLength={300}
-            rows={4}
-            autoResize
-            className="mt-4 w-full"
-            placeholder="Digite sua mensagem..."
-          />
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs tabular-nums text-gray-500">
-              {mensagemPersonalizada.length}/300 caracteres
-            </p>
-
-            <Button
-              type="button"
-              onClick={enviarNotificacaoPersonalizada}
-              loading={enviandoNotificacaoPersonalizada}
-              icon="pi pi-send"
-              label={
-                enviandoNotificacaoPersonalizada
-                  ? "Enviando notificações..."
-                  : "Enviar para todos os pacientes"
-              }
-            />
-          </div>
-        </section>
+        <MensagemPersonalizada
+          descricao="Escreva uma mensagem para enviar aos pacientes que possuem notificações ativadas."
+          rotuloDoBotao="Enviar para todos os pacientes"
+          valorInicial={MENSAGEM_PADRAO}
+          onEnviar={enviarNotificacaoPersonalizada}
+        />
       </div>
     </main>
-  );
-}
-
-function Card({
-  titulo,
-  valor,
-  icone,
-  destino,
-  atencao = false,
-}: {
-  titulo: string;
-  valor: string;
-  icone: string;
-  destino: string;
-  atencao?: boolean;
-}) {
-  return (
-    <Link
-      href={destino}
-      className="cartao block p-4 no-underline transition hover:border-primary-300 lg:p-5"
-    >
-      <span
-        className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-          atencao
-            ? "bg-atencao-50 text-atencao-700"
-            : "bg-primary-50 text-primary-700"
-        }`}
-      >
-        <i className={`pi ${icone}`} aria-hidden />
-      </span>
-
-      <p className="mt-3 font-[family-name:var(--fonte-titulo)] text-3xl font-bold tabular-nums text-gray-900">
-        {valor}
-      </p>
-
-      <p className="mt-0.5 text-sm text-gray-500">{titulo}</p>
-    </Link>
   );
 }
