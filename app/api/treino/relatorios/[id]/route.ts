@@ -3,6 +3,7 @@ import { UUID } from "@/lib/servidor/dietas";
 import { gerarRascunhoDoTreino } from "@/lib/servidor/devolutivaTreino";
 import { recusar } from "@/lib/servidor/http";
 import { iaDisponivel } from "@/lib/servidor/ia";
+import { ehPersonalidade } from "@/lib/personalidades";
 import { exigirProfissionalDeTreino } from "@/lib/servidor/treinoAcesso";
 import { DadosInvalidos, enviarDevolutiva, lerRelatorio, marcarMeta, salvarRascunho } from "@/lib/servidor/treinoRelatorios";
 
@@ -47,11 +48,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (dados.acao === "gerar") {
     if (!iaDisponivel()) return recusar("A IA não está configurada no servidor.", 503);
-    const resultado = await gerarRascunhoDoTreino(profissional, id);
+    if (dados.personalidade !== undefined && !ehPersonalidade(dados.personalidade)) return recusar("Personalidade inválida.", 400);
+    const resultado = await gerarRascunhoDoTreino(profissional, id, dados.personalidade);
     if (!resultado.ok && resultado.motivo === "nao_encontrado") return recusar("Relatório não encontrado ou já respondido.", 404);
     if (!resultado.ok && resultado.motivo === "falha") return recusar("Não foi possível gerar o rascunho agora. Tente de novo.", 502);
     const relatorio = await lerRelatorio(profissional, id);
-    return NextResponse.json({ rascunho: relatorio?.rascunho ?? "", revisao: relatorio?.rascunho_revisao ?? 0, descartada: !resultado.ok });
+    return NextResponse.json({
+      rascunho: relatorio?.rascunho ?? "",
+      revisao: relatorio?.rascunho_revisao ?? 0,
+      descartada: !resultado.ok,
+      ...(resultado.ok ? { personalidade: resultado.personalidade, memoriaIndisponivel: resultado.memoriaIndisponivel } : {}),
+    });
   }
 
   if (dados.acao === "enviar") {

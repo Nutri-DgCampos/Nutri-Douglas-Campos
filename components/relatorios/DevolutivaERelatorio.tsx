@@ -6,6 +6,7 @@ import { Dialog } from "primereact/dialog";
 import { InputTextarea } from "primereact/inputtextarea";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import { pontosDoRelatorio } from "@/lib/relatorios/pontos";
+import { AprenderComAlteracoes, SeletorDePersonalidade, useEstiloDaDevolutiva } from "@/components/devolutiva/EstiloDaDevolutiva";
 
 // Pontos do relatório e devolutiva (tela "Responder relatório").
 // - Pontos de atenção vêm da regra única (lib/relatorios/pontos.ts); cada um
@@ -43,6 +44,8 @@ export default function DevolutivaERelatorio({
   const pendente = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const base = `/api/relatorios/${relatorio.id}/devolutiva`;
+  // Personalidade da geração e aprendizado de escrita (SPEC 28/11/2026).
+  const estilo = useEstiloDaDevolutiva("nutricao", relatorio.id);
 
   const aplicar = useCallback((r: Rascunho, lista?: Versao[]) => {
     setRascunho(r);
@@ -106,10 +109,16 @@ export default function DevolutivaERelatorio({
     if (!(await gravar())) return;
     setGerando(true);
     try {
-      const resposta = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "gerar" }) });
+      const resposta = await fetch(base, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "gerar", personalidade: estilo.personalidade }),
+      });
       const dados = await resposta.json().catch(() => null);
       if (dados?.rascunho) aplicar(dados.rascunho, dados.versoes);
       if (!resposta.ok) avisar(dados?.erro ?? "Não foi possível gerar a devolutiva.", "error");
+      else if (dados?.memoriaIndisponivel) avisar("O estilo aprendido não pôde ser aplicado agora; a devolutiva usou a personalidade base.", "warn");
+      await estilo.recarregarOrigem();
     } finally {
       setGerando(false);
     }
@@ -136,6 +145,7 @@ export default function DevolutivaERelatorio({
       }
       onRelatorio(dados.relatorio);
       aplicar(dados.rascunho, dados.versoes);
+      await estilo.recarregarOrigem();
       if (dados.regeneracao === "ok") avisar("Ponto removido e devolutiva regenerada.", "success");
       else if (dados.regeneracao === "falhou") avisar("Ponto removido, mas a devolutiva não foi regenerada. Tente de novo.", "warn");
       else avisar("Ponto de atenção removido.", "success");
@@ -162,6 +172,7 @@ export default function DevolutivaERelatorio({
       return;
     }
     aplicar(dados.rascunho, dados.versoes);
+    await estilo.recarregarOrigem();
     setVerVersoes(false);
     avisar("Versão restaurada.", "success");
   }
@@ -271,6 +282,8 @@ export default function DevolutivaERelatorio({
           </div>
         </div>
 
+        <SeletorDePersonalidade estilo={estilo} desabilitado={ocupado} />
+
         {rascunho?.desatualizada && !ocupado ? (
           <p className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
             <i className="pi pi-exclamation-triangle" aria-hidden />
@@ -288,6 +301,8 @@ export default function DevolutivaERelatorio({
           onChange={(e) => editar(e.target.value)}
           className="mt-3 w-full"
         />
+
+        <AprenderComAlteracoes estilo={estilo} texto={texto} gravar={async () => ((await gravar()) ? revisao.current : null)} ocupado={ocupado || rascunho === null} />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <Button type="button" severity="danger" text size="small" icon="pi pi-trash" label="Excluir relatório" onClick={onExcluir} />

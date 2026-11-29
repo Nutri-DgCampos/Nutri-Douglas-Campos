@@ -4,6 +4,7 @@ import { gerarDevolutiva, lerRascunho, lerVersoes, restaurarVersao, salvarEdicao
 import { exigirNutricionista, recusar } from "@/lib/servidor/http";
 import { iaDisponivel } from "@/lib/servidor/ia";
 import { obterPool } from "@/lib/servidor/banco";
+import { ehPersonalidade } from "@/lib/personalidades";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -61,12 +62,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (dados?.acao === "gerar") {
     if (!iaDisponivel()) return recusar("A IA não está configurada no servidor.", 503);
-    const resultado = await gerarDevolutiva(id, contexto.usuarioId);
+    if (dados.personalidade !== undefined && !ehPersonalidade(dados.personalidade)) return recusar("Personalidade inválida.", 400);
+    const resultado = await gerarDevolutiva(id, contexto.usuarioId, "pedido", dados.personalidade);
     const versoes = await lerVersoes(id);
     if (!resultado.ok && resultado.motivo === "falha") {
       return NextResponse.json({ erro: "Não foi possível gerar a devolutiva agora. Tente de novo.", rascunho: resultado.rascunho, versoes }, { status: 502 });
     }
-    return NextResponse.json({ rascunho: resultado.rascunho, versoes, descartada: !resultado.ok });
+    return NextResponse.json({
+      rascunho: resultado.rascunho,
+      versoes,
+      descartada: !resultado.ok,
+      ...(resultado.ok ? { personalidade: resultado.personalidade, memoriaIndisponivel: resultado.memoriaIndisponivel } : {}),
+    });
   }
 
   return recusar("Ação inválida.", 400);

@@ -1,7 +1,9 @@
 import { DIAS } from "@/lib/treino";
 import { ROTULO_DA_CAUSA, ROTULO_DA_MODALIDADE, causasDaSemana, diferencaDeCarga, foraDaSemana, type DadosDoRelatorio } from "@/lib/treinoRelatorio";
+import { PERFIS, type Personalidade } from "@/lib/personalidades";
 import { obterPool } from "./banco";
-import { clienteDaIa, iaSimulada, registrarUsoDaIa } from "./ia";
+import { personalidadePadrao, prepararComunicacao, registrarGeracao } from "./estiloDevolutiva";
+import { clienteDaIa, iaSimulada, registrarEntradaSimulada, registrarUsoDaIa } from "./ia";
 import type { ProfissionalDeTreino } from "./treinoAcesso";
 import { lerRelatorio, type RelatorioDoTreino } from "./treinoRelatorios";
 
@@ -11,6 +13,11 @@ import { lerRelatorio, type RelatorioDoTreino } from "./treinoRelatorios";
 // - A IA recebe só o relatório consolidado da semana (sem nome completo).
 // - Não diagnostica, não prescreve tratamento e não muda o treino.
 // - "rascunho_geracao" descarta uma resposta atrasada de um pedido anterior.
+// - Personalidades (SPEC 28/11/2026): regras do módulo, depois personalidade
+//   e preferências de estilo do profissional; cada geração registra a origem
+//   imutável (devolutiva_geracoes) e o rascunho aponta para ela.
+
+const VERSAO_DO_SCRIPT = "treino-2026-11-29";
 
 const MODELO = "gpt-5.4-mini";
 
@@ -23,7 +30,7 @@ Não faça diagnóstico, não prescreva tratamento e não altere o treino. Para 
 Não prometa ajustes futuros ("vamos ajustar", "vou mudar").
 Comente a adesão da semana, as cargas que mudaram em relação ao prescrito, as observações do aluno e as metas, quando houver.
 Valorize o que foi bem feito e seja claro sobre o que precisa melhorar.
-Escreva em português do Brasil, falando diretamente com o aluno, em tom acolhedor e objetivo.
+Escreva em português do Brasil, falando diretamente com o aluno, no tom definido em "Comunicação" (abaixo).
 Mensagem curta, em texto simples, sem título, sem Markdown, sem asteriscos ou hashtags.
 Não mencione que você é uma inteligência artificial.
 `.trim();
@@ -40,7 +47,7 @@ const SITUACAO: Record<string, string> = {
 const nomeDoDia = (dia: string) => DIAS.find((d) => d.chave === dia)?.nome ?? dia;
 const num = (v: number | null) => (v === null ? "—" : v.toLocaleString("pt-BR"));
 
-export function textoDoPedidoDeTreino(r: RelatorioDoTreino) {
+export function textoDoPedidoDeTreino(r: RelatorioDoTreino, comunicacao = "") {
   const d: DadosDoRelatorio = r.dados;
   const primeiroNome = r.paciente.trim().split(/\s+/)[0] || "Aluno";
   const semana = { inicio: r.semana_inicio, fim: r.semana_fim };
@@ -73,7 +80,7 @@ export function textoDoPedidoDeTreino(r: RelatorioDoTreino) {
   const causas = causasDaSemana({ ...r, meta_nao_atingida: Object.values(r.metas_marcadas).includes(false) }).map((c) => ROTULO_DA_CAUSA[c].replace("2 semanas seguidas ", "nesta semana: "));
 
   return `${INSTRUCOES}
-
+${comunicacao ? `\n${comunicacao}\n` : ""}
 Aluno: ${primeiroNome}
 Modalidade: ${ROTULO_DA_MODALIDADE[r.modalidade ?? "musculacao"]}
 Semana: ${r.semana_inicio} a ${r.semana_fim}
@@ -94,29 +101,35 @@ ${metas.length ? metas.join("\n") : "- Nenhuma meta cadastrada."}
 `;
 }
 
-async function pedirTexto(r: RelatorioDoTreino, usuarioId: string) {
+async function pedirTexto(r: RelatorioDoTreino, usuarioId: string, comunicacao: { bloco: string; personalidade: Personalidade; totalDeRegras: number }) {
+  const pedido = textoDoPedidoDeTreino(r, comunicacao.bloco);
+  const detalhes = { personalidade: comunicacao.personalidade, versao_script: VERSAO_DO_SCRIPT };
   if (iaSimulada()) {
-    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: "simulada", pacienteId: r.patient_id, usuarioId });
+    await registrarEntradaSimulada("devolutiva_treino", pedido);
+    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: "simulada", pacienteId: r.patient_id, usuarioId, detalhes });
     if (process.env.IA_SIMULADA_FALHA === "1") throw new Error("Falha simulada da IA.");
-    return `Olá, ${r.paciente.split(/\s+/)[0]}! Devolutiva de treino simulada (testes). Adesão: ${r.adesao === null ? "não calculada" : `${num(r.adesao)}%`}. Desconfortos: ${r.dados.desconfortos.length}.`;
+    return `Olá, ${r.paciente.split(/\s+/)[0]}! Que semana excelente 💪 Devolutiva de treino simulada (testes), perfil ${PERFIS[comunicacao.personalidade].nome}, ${comunicacao.totalDeRegras} preferência(s) de estilo.\nAdesão: ${r.adesao === null ? "não calculada" : `${num(r.adesao)}%`}. Desconfortos: ${r.dados.desconfortos.length}.`;
   }
   try {
-    const resposta = await clienteDaIa().responses.create({ model: MODELO, input: textoDoPedidoDeTreino(r) }, { timeout: 90_000, maxRetries: 0 });
-    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: MODELO, uso: resposta.usage, pacienteId: r.patient_id, usuarioId });
+    const resposta = await clienteDaIa().responses.create({ model: MODELO, input: pedido }, { timeout: 90_000, maxRetries: 0 });
+    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: MODELO, uso: resposta.usage, pacienteId: r.patient_id, usuarioId, detalhes });
     const texto = resposta.output_text.trim();
     if (!texto) throw new Error("A IA não devolveu texto.");
     return texto;
   } catch (erro) {
-    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: MODELO, sucesso: false, pacienteId: r.patient_id, usuarioId });
+    await registrarUsoDaIa({ recurso: "devolutiva_treino", modelo: MODELO, sucesso: false, pacienteId: r.patient_id, usuarioId, detalhes });
     throw erro;
   }
 }
 
-export async function gerarRascunhoDoTreino(profissional: ProfissionalDeTreino, id: string) {
+// personalidade: a escolhida na tela (sem ela, o padrão do profissional).
+export async function gerarRascunhoDoTreino(profissional: ProfissionalDeTreino, id: string, personalidadeEscolhida?: Personalidade) {
   const relatorio = await lerRelatorio(profissional, id);
   if (!relatorio || !relatorio.pode_responder) return { ok: false as const, motivo: "nao_encontrado" as const };
 
   const pool = obterPool();
+  const personalidade = personalidadeEscolhida ?? (await personalidadePadrao(profissional.usuarioId, "treino"));
+  const comunicacao = await prepararComunicacao(profissional.usuarioId, "treino", personalidade);
   const inicio = await pool.query<{ rascunho_geracao: number }>(
     "update public.treino_relatorios set rascunho_geracao = rascunho_geracao + 1 where id = $1 returning rascunho_geracao",
     [id]
@@ -125,18 +138,46 @@ export async function gerarRascunhoDoTreino(profissional: ProfissionalDeTreino, 
 
   let texto: string;
   try {
-    texto = await pedirTexto(relatorio, profissional.usuarioId);
+    texto = await pedirTexto(relatorio, profissional.usuarioId, { bloco: comunicacao.bloco, personalidade, totalDeRegras: comunicacao.totalDeRegras });
   } catch (erro) {
     console.error("Erro ao gerar devolutiva do treino:", erro);
     return { ok: false as const, motivo: "falha" as const };
   }
 
-  const gravado = await pool.query<{ rascunho: string; rascunho_revisao: number }>(
-    `update public.treino_relatorios set rascunho = $2, rascunho_revisao = rascunho_revisao + 1
-      where id = $1 and rascunho_geracao = $3 and devolutiva is null
-      returning rascunho, rascunho_revisao`,
-    [id, texto, geracao]
-  );
-  if (!gravado.rows[0]) return { ok: false as const, motivo: "descartada" as const };
-  return { ok: true as const, ...gravado.rows[0] };
+  const cliente = await pool.connect();
+  try {
+    await cliente.query("begin");
+    const atual = await cliente.query<{ rascunho_geracao: number; devolutiva: string | null }>(
+      "select rascunho_geracao, devolutiva from public.treino_relatorios where id = $1 for update",
+      [id]
+    );
+    if (atual.rows[0]?.rascunho_geracao !== geracao || atual.rows[0]?.devolutiva !== null) {
+      await cliente.query("rollback");
+      return { ok: false as const, motivo: "descartada" as const };
+    }
+    const geracaoId = await registrarGeracao(cliente, {
+      modulo: "treino",
+      relatorioId: id,
+      autorId: profissional.usuarioId,
+      personalidade,
+      textoOriginal: texto,
+      rodape: "",
+      versaoScript: VERSAO_DO_SCRIPT,
+      memoriaRevisao: comunicacao.memoriaRevisao,
+      memoriaAplicada: comunicacao.memoriaAplicada,
+      motivo: "pedido",
+    });
+    const gravado = await cliente.query<{ rascunho: string; rascunho_revisao: number }>(
+      `update public.treino_relatorios set rascunho = $2, rascunho_revisao = rascunho_revisao + 1, rascunho_geracao_id = $3
+        where id = $1 returning rascunho, rascunho_revisao`,
+      [id, texto, geracaoId]
+    );
+    await cliente.query("commit");
+    return { ok: true as const, ...gravado.rows[0], personalidade, memoriaIndisponivel: comunicacao.memoriaIndisponivel };
+  } catch (erro) {
+    await cliente.query("rollback").catch(() => undefined);
+    throw erro;
+  } finally {
+    cliente.release();
+  }
 }

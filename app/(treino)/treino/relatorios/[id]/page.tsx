@@ -11,6 +11,7 @@ import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import Link from "next/link";
 import RelatorioDaSemana, { type RelatorioNaTela } from "@/components/treino/RelatorioDaSemana";
 import { ROTULO_DA_MODALIDADE, rotuloDaSemana } from "@/lib/treinoRelatorio";
+import { AprenderComAlteracoes, SeletorDePersonalidade, useEstiloDaDevolutiva } from "@/components/devolutiva/EstiloDaDevolutiva";
 
 type Relatorio = RelatorioNaTela & {
   patient_id: string;
@@ -37,6 +38,10 @@ export default function RelatorioDoTreinoPage() {
   const [enviando, setEnviando] = useState(false);
   const revisao = useRef(0);
   const temporizador = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Texto digitado ainda não gravado.
+  const pendente = useRef<string | null>(null);
+  // Personalidade da geração e aprendizado de escrita (SPEC 28/11/2026).
+  const estilo = useEstiloDaDevolutiva("treino", params.id);
 
   const aplicar = useCallback((r: Relatorio | null) => {
     setRelatorio(r);
@@ -56,7 +61,7 @@ export default function RelatorioDoTreinoPage() {
       .catch(() => aplicar(null));
   }, [params.id, aplicar]);
 
-  async function gravar(valor: string) {
+  async function gravar(valor: string): Promise<boolean> {
     setGravado("salvando");
     const r = await fetch(`/api/treino/relatorios/${params.id}`, {
       method: "PUT",
@@ -66,20 +71,33 @@ export default function RelatorioDoTreinoPage() {
     const d = await r?.json().catch(() => null);
     if (r?.ok) {
       revisao.current = d.revisao;
+      if (pendente.current === valor) pendente.current = null;
       setGravado("salvo");
-    } else if (r?.status === 409) {
+      return true;
+    }
+    if (r?.status === 409) {
       revisao.current = d.revisao;
+      pendente.current = null;
       setTexto(d.rascunho);
       setGravado("salvo");
       avisar("O rascunho foi substituído por uma versão mais nova.", "warn");
-    } else {
-      setGravado("erro");
+      return false;
     }
+    setGravado("erro");
+    return false;
+  }
+
+  // Grava agora o que estiver pendente e devolve a revisão gravada.
+  async function gravarAgora(): Promise<number | null> {
+    if (temporizador.current) clearTimeout(temporizador.current);
+    if (pendente.current !== null && !(await gravar(pendente.current))) return null;
+    return revisao.current;
   }
 
   function digitar(valor: string) {
     setTexto(valor);
     setGravado(null);
+    pendente.current = valor;
     if (temporizador.current) clearTimeout(temporizador.current);
     temporizador.current = setTimeout(() => gravar(valor), 800);
   }
@@ -94,14 +112,17 @@ export default function RelatorioDoTreinoPage() {
   async function gerar() {
     if (texto.trim() && !(await pedirConfirmacao("Substituir o texto atual por um novo rascunho da IA?"))) return;
     if (temporizador.current) clearTimeout(temporizador.current);
+    pendente.current = null;
     setGerando(true);
-    const d = await acao({ acao: "gerar" });
+    const d = await acao({ acao: "gerar", personalidade: estilo.personalidade });
     setGerando(false);
     if (d) {
       revisao.current = d.revisao;
       setTexto(d.rascunho);
       setGravado("salvo");
       if (!d.descartada) avisar("Rascunho gerado. Revise antes de enviar.", "success");
+      if (d.memoriaIndisponivel) avisar("O estilo aprendido não pôde ser aplicado agora; o rascunho usou a personalidade base.", "warn");
+      await estilo.recarregarOrigem();
     }
   }
 
@@ -178,6 +199,7 @@ export default function RelatorioDoTreinoPage() {
           ) : relatorio.pode_responder ? (
             <>
               <p className="mt-1 text-sm text-gray-600">O aluno recebe no cartão Relatórios: “Chegou a devolutiva do seu Personal Trainer”.</p>
+              {ia ? <SeletorDePersonalidade estilo={estilo} desabilitado={gerando} /> : null}
               <InputTextarea
                 value={texto}
                 onChange={(e) => digitar(e.target.value)}
@@ -194,6 +216,7 @@ export default function RelatorioDoTreinoPage() {
                   {gravado === "salvando" ? "Salvando..." : gravado === "salvo" ? "Rascunho salvo" : gravado === "erro" ? "Não foi possível salvar o rascunho" : ""}
                 </span>
               </div>
+              <AprenderComAlteracoes estilo={estilo} texto={texto} gravar={gravarAgora} ocupado={gerando || enviando} />
             </>
           ) : (
             <p className="mt-1 text-sm text-gray-500">Aguardando a devolutiva de {relatorio.profissional}.</p>
