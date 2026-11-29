@@ -5,3 +5,6 @@
 Dockerfile text eol=lf
 *.yml text eol=lf
 deploy/nginx/* text eol=lf
+
+# Fontes oficiais da rotulagem: bytes exatos (o hash está em docs/rotulagem/FONTES.md).
+docs/rotulagem/fontes/** -text
