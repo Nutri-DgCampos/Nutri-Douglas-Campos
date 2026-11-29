@@ -45,6 +45,10 @@ services:
       SESSAO_COOKIE_SEGURO: ${SESSAO_COOKIE_SEGURO:-false}
       APP_URL: ${APP_URL:-}
       ARQUIVOS_DIR: /dados/arquivos
+      # Fontes licenciadas da rotulagem (arial.ttf, arialbd.ttf, arialnb.ttf),
+      # dentro do volume de arquivos. Sem elas, o Módulo Tabela Nutricional não
+      # emite o PDF final (a norma exige Arial/Helvetica e Arial Narrow).
+      ROTULAGEM_FONTES_DIR: /dados/arquivos/fontes-rotulagem
       NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${NEXT_PUBLIC_VAPID_PUBLIC_KEY}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
       VAPID_SUBJECT: ${VAPID_SUBJECT}

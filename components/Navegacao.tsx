@@ -62,14 +62,17 @@ const PAGAMENTOS: Item = { rotulo: "Pagamentos", icone: "pi-wallet", destino: "/
 const EXAMES: Item = { rotulo: "Exames de sangue", icone: "pi-heart", destino: "/exames" };
 const PARCEIROS: Item = { rotulo: "Parceiros", icone: "pi-briefcase", destino: "/parceiros" };
 const NUTRICAO: Item = { rotulo: "Módulo de Nutrição", icone: "pi-th-large", destino: "/nutricao" };
+// Rotulagem de produtos e receitas (SPEC Tabela Nutricional, 24/11/2026):
+// imediatamente acima do Treino.
+const TABELA_NUTRICIONAL: Item = { rotulo: "Módulo Tabela Nutricional", icone: "pi-table", destino: "/tabela-nutricional" };
 const TREINO: Item = { rotulo: "Módulo de Treino", icone: "pi-bolt", destino: "/treino" };
 
 // Menu lateral (computador): todos os itens.
-const MENU_LATERAL = [INICIO, PACIENTES, NUTRICAO, TREINO, RELATORIOS, DIETAS, ALERTAS, PAGAMENTOS, EXAMES, PARCEIROS];
+const MENU_LATERAL = [INICIO, PACIENTES, NUTRICAO, TABELA_NUTRICIONAL, TREINO, RELATORIOS, DIETAS, ALERTAS, PAGAMENTOS, EXAMES, PARCEIROS];
 
 // Barra inferior (celular): quatro abas e "Mais" com o restante.
 const ABAS_CELULAR = [INICIO, PACIENTES, RELATORIOS, DIETAS];
-const MENU_MAIS = [NUTRICAO, TREINO, PAGAMENTOS, EXAMES, PARCEIROS, ALERTAS];
+const MENU_MAIS = [NUTRICAO, TABELA_NUTRICIONAL, TREINO, PAGAMENTOS, EXAMES, PARCEIROS, ALERTAS];
 
 // Educador físico: só o Módulo de Treino.
 const TREINO_EDUCADOR: Item = { rotulo: "Alunos", icone: "pi-bolt", destino: "/treino" };

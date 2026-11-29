@@ -15,6 +15,7 @@
     "@react-pdf/renderer": "^4.9.0",
     "bcryptjs": "^3.0.3",
     "exceljs": "^4.4.0",
+    "fontkit": "^2.0.4",
     "jose": "^6.2.12",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",

@@ -61,6 +61,8 @@ export const NUTRIENTES_DE_ENTRADA: { chave: NutrienteDeEntrada; nome: string; u
 export type ValorDeEntrada =
   | { estado: "valor"; valor: number; fonte: string }
   | { estado: "traco"; teto: number; fonte: string }
+  // Faixa conhecida (por exemplo, carboidrato da TACO menos fibra em traço).
+  | { estado: "intervalo"; min: number; max: number; fonte: string }
   | { estado: "indisponivel"; fonte?: string };
 
 export type IngredienteDoCalculo = {
@@ -135,7 +137,9 @@ function contribuicao(i: IngredienteDoCalculo, n: NutrienteDeEntrada): Intervalo
   const v = i.composicao[n];
   if (!v || v.estado === "indisponivel") return null;
   const k = i.quantidade / 100;
-  return v.estado === "valor" ? { min: v.valor * k, max: v.valor * k } : { min: 0, max: v.teto * k };
+  if (v.estado === "valor") return { min: v.valor * k, max: v.valor * k };
+  if (v.estado === "intervalo") return { min: v.min * k, max: v.max * k };
+  return { min: 0, max: v.teto * k };
 }
 
 // Fibra solúvel desconhecida: está entre 0 e a fibra total do ingrediente

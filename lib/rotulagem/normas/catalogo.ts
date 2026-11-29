@@ -219,7 +219,12 @@ export const REFERENCIA_DA_FORMATACAO_DA_LUPA = [IN75("Anexos XVII e XVIII"), RD
 
 // Alergênicos (RDC 727, Anexo III) e advertências (arts. 13 a 15).
 export const ALERGENICOS: { chave: string; nome: string; nomeComum: string }[] = [
-  { chave: "trigo_centeio_cevada_aveia", nome: "Trigo, centeio, cevada, aveia e suas estirpes hibridizadas", nomeComum: "TRIGO, CENTEIO, CEVADA E AVEIA" },
+  // Item 1 do Anexo III ("trigo, centeio, cevada, aveia e suas estirpes
+  // hibridizadas"), separado porque a advertência usa o nome comum de cada um.
+  { chave: "trigo", nome: "Trigo (e estirpes hibridizadas)", nomeComum: "TRIGO" },
+  { chave: "centeio", nome: "Centeio (e estirpes hibridizadas)", nomeComum: "CENTEIO" },
+  { chave: "cevada", nome: "Cevada (e estirpes hibridizadas)", nomeComum: "CEVADA" },
+  { chave: "aveia", nome: "Aveia (e estirpes hibridizadas)", nomeComum: "AVEIA" },
   { chave: "crustaceos", nome: "Crustáceos", nomeComum: "CRUSTÁCEOS" },
   { chave: "ovos", nome: "Ovos", nomeComum: "OVOS" },
   { chave: "peixes", nome: "Peixes", nomeComum: "PEIXES" },
