@@ -183,9 +183,10 @@ conferir("menu: só Início marcado em /treino/inicio", atuais.length >= 1 && at
 await pg.screenshot({ path: path.join(PASTA, "i1129-inicio-educador.png"), fullPage: true });
 
 await pg.getByRole("button", { name: "Novo aluno" }).click();
-conferir("Novo aluno abre o cadastro do Treino", await pg.locator(".p-dialog", { hasText: "Cadastrar aluno" }).isVisible(), null);
+const cadastro = pg.locator(".p-dialog", { hasText: "Cadastrar aluno" });
+conferir("Novo aluno abre o cadastro do Treino", await cadastro.waitFor({ timeout: 10000 }).then(() => true, () => false), null);
 await pg.keyboard.press("Escape");
-await pg.waitForTimeout(400);
+await cadastro.waitFor({ state: "hidden", timeout: 10000 });
 
 await pg.locator('[aria-label="Alunos ativos: 2"]').click();
 await pg.waitForURL("**/treino?filtro=ativos", { timeout: 20000 });
@@ -317,7 +318,7 @@ await externo.contexto.close();
 // --- Nutrição: Pacientes ativos -------------------------------------------------------------
 const ATIVOS = sql("select count(*) from patients where payment_status = 'Ativo' and educador_dono_id is null;");
 const np = n.pagina;
-await np.goto(`${B}/`, { waitUntil: "networkidle" });
+await np.goto(`${B}/inicio`, { waitUntil: "networkidle" });
 await np.locator(`[aria-label="Pacientes ativos: ${ATIVOS}"]`).waitFor({ timeout: 20000 });
 conferir(`Nutrição: cartão “Pacientes ativos” = ${ATIVOS} (só Ativo, sem alunos próprios de educador)`, true, null);
 conferir("Nutrição: Novo paciente e “Enviar para todos os pacientes” continuam", (await np.getByRole("link", { name: "Novo paciente" }).count()) === 1 && (await np.getByRole("button", { name: "Enviar para todos os pacientes" }).count()) === 1 && (await np.getByLabel("Mensagem").inputValue()).startsWith("Olá! Seu relatório nutricional"), null);
@@ -334,7 +335,7 @@ await np.waitForTimeout(800);
 const todos = await np.locator("main ul.cartao > li").count();
 conferir("filtro removível: lista com todos os status", todos >= itens && !(await np.getByRole("button", { name: "Remover filtro: status Ativo" }).count()), { todos, itens });
 sql(`update patients set payment_status = 'Pendente' where id = '${A3}';`);
-await np.goto(`${B}/`, { waitUntil: "networkidle" });
+await np.goto(`${B}/inicio`, { waitUntil: "networkidle" });
 await np.locator(`[aria-label="Pacientes ativos: ${Number(ATIVOS) - 1}"]`).waitFor({ timeout: 20000 });
 conferir("alterar um status e voltar ao início atualiza o total", true, null);
 

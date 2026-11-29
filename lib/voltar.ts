@@ -26,6 +26,8 @@ export function destinoDeVolta(voltar: string | null | undefined, paciente: bool
   }
   if (url.origin !== "https://interno.invalid") return null;
   const caminho = url.pathname;
+  // "/" é a Home pública, não uma área do aplicativo.
+  if (caminho === "/") return null;
   if (TELAS_DE_AUTENTICACAO.some((t) => dentroDe(caminho, t))) return null;
   if (caminho.startsWith("/api/") || caminho.startsWith("/_next/")) return null;
   const areaDoPaciente = dentroDe(caminho, "/area-paciente");
@@ -33,8 +35,8 @@ export function destinoDeVolta(voltar: string | null | undefined, paciente: bool
   return `${caminho}${url.search}${url.hash}`;
 }
 
-// Endereço do login que guarda o retorno (sem "voltar" para o início, que
-// já é o destino padrão).
+// Endereço do login que guarda o retorno ("/" é a Home pública: não é
+// retorno).
 export function loginComVolta(caminho: string | null | undefined) {
   return caminho && caminho !== "/" && caminho.startsWith("/") && !caminho.startsWith("//") ? `/login?voltar=${encodeURIComponent(caminho)}` : "/login";
 }

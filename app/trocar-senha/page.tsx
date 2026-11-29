@@ -52,7 +52,7 @@ export default function TrocarSenhaPage() {
       .eq("auth_user_id", user?.id ?? "")
       .maybeSingle();
 
-    router.replace(paciente ? "/area-paciente" : "/");
+    router.replace(paciente ? "/area-paciente" : "/app");
   }
 
   async function trocar(evento: FormEvent<HTMLFormElement>) {

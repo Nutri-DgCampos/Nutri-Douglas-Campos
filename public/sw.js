@@ -7,7 +7,7 @@
 // - Nada da API passa por aqui. Ao sair da conta, o app apaga as páginas
 //   guardadas ("paginas-*").
 
-const VERSAO = "t5-1";
+const VERSAO = "home-1";
 const CACHE_ESTATICO = `estatico-${VERSAO}`;
 const CACHE_PAGINAS = `paginas-${VERSAO}`;
 const PAGINAS_SEM_INTERNET = ["/area-paciente/treino"];
@@ -72,7 +72,7 @@ self.addEventListener("push", (event) => {
     icon: "/icon-192.png",
     badge: "/icon-192.png",
     data: {
-      url: dados.url || "/area-paciente",
+      url: dados.url || "/app",
     },
   };
 
@@ -84,7 +84,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
-  const url = event.notification.data?.url || "/area-paciente";
+  const url = event.notification.data?.url || "/app";
 
   event.waitUntil(
     clients.openWindow(url)

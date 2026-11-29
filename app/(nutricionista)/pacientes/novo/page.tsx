@@ -136,7 +136,7 @@ if (mostrarFormularioAcesso) {
 
 setSalvando(false);
 
-router.push("/");
+router.push("/inicio");
 router.refresh();
   }
 
@@ -338,7 +338,7 @@ router.refresh();
             <div className="mt-8 flex justify-end gap-3 border-t border-gray-200 pt-6">
               <Button severity="secondary" outlined
                 type="button"
-                onClick={() => router.push("/")}
+                onClick={() => router.push("/inicio")}
                
               >
                 Cancelar

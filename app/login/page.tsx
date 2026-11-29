@@ -1,7 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import Link from "next/link";
+import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
@@ -20,41 +19,6 @@ export default function Login() {
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [recuperando, setRecuperando] = useState(false);
-
-  const [textoBotaoCadastro, setTextoBotaoCadastro] = useState(
-    "Cadastro em preparação"
-  );
-
-  const [cadastroLiberado, setCadastroLiberado] = useState(false);
-
-  useEffect(() => {
-    async function consultarCadastro() {
-      try {
-        const resposta = await fetch("/api/cadastro-paciente", {
-          cache: "no-store",
-        });
-
-        if (!resposta.ok) return;
-
-        const dados = await resposta.json();
-
-        if (dados.aguardandoLiberacao) {
-          setTextoBotaoCadastro("Cadastro em preparação");
-          setCadastroLiberado(false);
-        } else if (dados.cadastroEspecial) {
-          setTextoBotaoCadastro("Já sou paciente em acompanhamento");
-          setCadastroLiberado(true);
-        } else {
-          setTextoBotaoCadastro("Fazer meu cadastro");
-          setCadastroLiberado(true);
-        }
-      } catch (error) {
-        console.error("Erro ao consultar cadastro:", error);
-      }
-    }
-
-    consultarCadastro();
-  }, []);
 
   async function entrar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,9 +61,9 @@ export default function Login() {
 
     // Link aberto sem sessão (ficha, relatório, aviso do sino ou push): volta
     // para ele, se for um caminho interno permitido a este perfil. Sem link,
-    // a entrada padrão (o educador segue de "/" para o seu início).
+    // a entrada do aplicativo (/app), que decide o destino pelo perfil.
     const voltar = destinoDeVolta(new URLSearchParams(window.location.search).get("voltar"), Boolean(paciente));
-    router.push(voltar ?? (paciente ? "/area-paciente" : "/"));
+    router.push(voltar ?? (paciente ? "/area-paciente" : "/app"));
   }
 
   async function recuperarSenha() {
@@ -198,31 +162,12 @@ export default function Login() {
       </form>
 
       <div className="mt-8 border-t border-gray-200 pt-6">
-        <p className="mb-3 text-sm text-gray-600">Ainda não possui cadastro?</p>
-
-        {cadastroLiberado ? (
-          <Link
-            href="/cadastro-paciente"
-            className="p-button p-component p-button-outlined w-full justify-center no-underline"
-          >
-            <span className="p-button-label">{textoBotaoCadastro}</span>
-          </Link>
-        ) : (
-          <Button
-            type="button"
-            label={textoBotaoCadastro}
-            outlined
-            disabled
-            className="w-full"
-          />
-        )}
-
         {/* Abre em outra aba, para quem ainda está conhecendo os planos. */}
         <a
           href="/planos"
           target="_blank"
           rel="noopener noreferrer"
-          className="botao-destaque p-button p-component mt-4 w-full justify-center gap-2 no-underline"
+          className="botao-destaque p-button p-component w-full justify-center gap-2 no-underline"
         >
           <i className="pi pi-star-fill" aria-hidden />
           <span className="p-button-label">Planos disponíveis</span>

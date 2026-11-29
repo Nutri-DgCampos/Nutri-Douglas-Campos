@@ -98,7 +98,7 @@ const o = await sessao(EMAIL_O, "inicial-123");
 await e.pagina.goto(`${B}/treino`, { waitUntil: "networkidle" });
 const barraE = await e.pagina.locator("aside").first().innerText();
 conferir("6: barra do educador mostra \"Solução Fit DLC\" acima de \"Módulo de Treino\"", /Solução Fit DLC/.test(barraE) && /Módulo de Treino/.test(barraE) && !/Douglas Campos/.test(barraE), barraE.slice(0, 80));
-await n.pagina.goto(`${B}/`, { waitUntil: "networkidle" });
+await n.pagina.goto(`${B}/inicio`, { waitUntil: "networkidle" });
 conferir("6: barra do nutricionista continua \"Douglas Campos\"", /Douglas Campos/.test(await n.pagina.locator("aside").first().innerText()), null);
 await e.pagina.screenshot({ path: path.join(PASTA, "c1110-painel-educador.png") });
 

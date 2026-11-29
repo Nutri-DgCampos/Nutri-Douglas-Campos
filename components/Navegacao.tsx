@@ -56,7 +56,7 @@ function useSair() {
 // Nutricionista
 // ------------------------------------------------------------------------
 
-const INICIO: Item = { rotulo: "Início", icone: "pi-home", destino: "/" };
+const INICIO: Item = { rotulo: "Início", icone: "pi-home", destino: "/inicio" };
 const PACIENTES: Item = { rotulo: "Pacientes", icone: "pi-users", destino: "/pacientes" };
 const RELATORIOS: Item = { rotulo: "Relatórios", icone: "pi-chart-bar", destino: "/relatorios" };
 const DIETAS: Item = { rotulo: "Dietas", icone: "pi-book", destino: "/dietas" };

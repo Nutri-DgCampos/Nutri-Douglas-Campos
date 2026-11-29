@@ -8,14 +8,14 @@ import { profissionalDeTreino } from "@/lib/servidor/treinoAcesso";
 // nada protegido.
 export default async function AbrirAvisoPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) redirect("/app");
 
   const contexto = await obterContexto();
   if (!contexto) redirect(`/login?voltar=${encodeURIComponent(`/avisos/${id}`)}`);
 
   const profissional = await profissionalDeTreino(contexto);
-  if (!profissional) redirect("/");
+  if (!profissional) redirect("/app");
 
   const destino = await abrirAviso(profissional.usuarioId, id);
-  redirect(destino ?? "/");
+  redirect(destino ?? "/app");
 }

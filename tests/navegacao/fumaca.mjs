@@ -35,7 +35,9 @@ async function percorrer(email, senha, rotas, largura) {
 
 const consulta = sql(`select id from consultas where patient_id = '${P}' order by data desc limit 1;`);
 await percorrer("teste.nutri@local.test", "teste-nutri-123", [
-  ["/", "Início"],
+  ["/", "Mais que uma dieta"],
+  ["/inicio", "Pacientes ativos"],
+  ["/app", "Pacientes ativos"],
   ["/pacientes", "Pacientes"],
   [`/pacientes/${P}`, "Paciente Teste Dieta"],
   [`/pacientes/${P}/treino`, "Registros do aluno"],

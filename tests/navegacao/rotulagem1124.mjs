@@ -121,7 +121,7 @@ const n = await sessao("teste.nutri@local.test", "teste-nutri-123");
 // =================================================================================
 // Menu e acesso
 // =================================================================================
-await n.pagina.goto(`${B}/`, { waitUntil: "networkidle" });
+await n.pagina.goto(`${B}/inicio`, { waitUntil: "networkidle" });
 const itens = await n.pagina.locator("aside.menu-lateral nav a").allInnerTexts();
 const i = (t) => itens.findIndex((x) => x.trim() === t);
 conferir("menu: “Módulo Tabela Nutricional” logo acima do Treino e depois da Nutrição", i("Módulo Tabela Nutricional") === i("Módulo de Treino") - 1 && i("Módulo de Nutrição") === i("Módulo Tabela Nutricional") - 1, itens);
@@ -319,7 +319,7 @@ sql(`update users set must_change_password = false where email = '${EMAIL_EDUCAD
 const edu = await sessao(EMAIL_EDUCADOR, "inicial-123");
 conferir("educador: APIs e PDF recusados", (await api(edu.pagina, `/api/rotulagem/receitas/${r1}`)).status === 403 && (await baixar(edu.pagina, `/api/rotulagem/versoes/${fin.corpo.id}/pdf`)).status === 403, null);
 await edu.pagina.goto(`${B}/tabela-nutricional/receitas/${r1}`, { waitUntil: "networkidle" });
-conferir("educador: a página leva ao Treino", edu.pagina.url().endsWith("/treino"), edu.pagina.url());
+conferir("educador: a página leva ao início do Treino", edu.pagina.url().endsWith("/treino/inicio"), edu.pagina.url());
 const anonimo = await fetch(`${B}/api/rotulagem/versoes/${fin.corpo.id}/pdf`);
 conferir("sem sessão: recusado", anonimo.status === 401, anonimo.status);
 

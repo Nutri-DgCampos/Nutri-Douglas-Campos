@@ -5,8 +5,9 @@ import { obterContexto } from "@/lib/servidor/sessao";
 import { PAPEL_EDUCADOR } from "@/lib/servidor/treinoAcesso";
 
 // Área do nutricionista. Quem pode entrar é decidido no servidor, antes de
-// qualquer conteúdo aparecer: o paciente vai direto para a área dele (o
-// aplicativo instalado abre em "/", que é a tela inicial do nutricionista).
+// qualquer conteúdo aparecer: o paciente vai direto para a área dele. O
+// início do nutricionista fica em /inicio; "/" é a Home pública e o
+// aplicativo instalado entra por /app.
 export default async function NutricionistaLayout({ children }: { children: React.ReactNode }) {
   const contexto = await obterContexto({ permitirSenhaProvisoria: true });
 

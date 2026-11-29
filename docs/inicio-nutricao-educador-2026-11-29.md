@@ -4,6 +4,8 @@ Implementa a SPEC "Início da Nutrição e do Educador Físico", versão 1.0 de 
 
 ## Nutrição: Pacientes ativos
 
+O início da Nutrição fica em `/inicio` desde a SPEC da Home pública (`docs/home-publica-2026-11-29.md`); antes ficava em `/`.
+
 - O cartão passou a se chamar **Pacientes ativos**. Fica na mesma posição, com o mesmo ícone.
 - Conta só `patients.payment_status = 'Ativo'`, em consulta agregada no servidor (`count` com `head`, sem baixar os cadastros).
 - A API genérica mantém o isolamento da clínica, que exclui alunos próprios de educadores.

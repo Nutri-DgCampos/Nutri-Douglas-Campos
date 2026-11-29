@@ -11,7 +11,7 @@ export default async function Pagina() {
   const contexto = await obterContexto({ permitirSenhaProvisoria: true });
   const profissional = contexto ? await profissionalDeTreino(contexto) : null;
   if (!profissional) redirect("/login");
-  if (profissional.admin) redirect("/");
+  if (profissional.admin) redirect("/inicio");
   const r = await obterPool()
     .query<{ nome: string }>("select nome from public.educadores_fisicos where usuario_id = $1", [profissional.usuarioId])
     .catch(() => null);

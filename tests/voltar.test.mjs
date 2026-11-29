@@ -28,6 +28,8 @@ test("recusa endereços externos, malformados e telas de autenticação", () => 
     "/\texemplo",
     "pacientes",
     "javascript:alert(1)",
+    "/",
+    "/?x=1",
     "/login",
     "/login?voltar=/x",
     "/trocar-senha",

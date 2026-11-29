@@ -8,10 +8,8 @@ export default function RegistrarServiceWorker() {
   useEffect(() => {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker
-        .register("/sw.js")
-        .then(() => {
-          console.log("Service Worker registrado com sucesso!");
-        })
+        .register("/sw.js", { updateViaCache: "none" })
+        .then((registro) => registro.update().catch(() => undefined))
         .catch((erro) => {
           console.error("Erro ao registrar Service Worker:", erro);
         });
