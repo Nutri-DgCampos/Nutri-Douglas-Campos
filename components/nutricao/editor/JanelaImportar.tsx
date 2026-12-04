@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "primereact/button";
 import { Dialog } from "primereact/dialog";
 import { InputText } from "primereact/inputtext";
@@ -8,6 +8,13 @@ import { RadioButton } from "primereact/radiobutton";
 import { Tag } from "primereact/tag";
 import { SITUACOES_DO_FORMULARIO, type Recordatorio, type SituacaoDoFormulario } from "@/lib/nutricao/anamnese";
 import { formatarData } from "@/lib/nutricao/paciente";
+import { pendenciasDaProposta, type AjustesDaRotina, type PropostaDaRotina, type ResumoDaRotina } from "@/lib/nutricao/rotina";
+import PreviaDaRotina, { type DestinoDaPrevia } from "./PreviaDaRotina";
+
+type Previa = { proposta: PropostaDaRotina; revisao: number; assinatura: string; destinos: DestinoDaPrevia[] };
+
+// Aplicações da rotina: a principal mantém os alimentos já inseridos.
+type AplicacaoDaRotina = "aplicar" | "nova" | "substituir";
 
 export type OrigemDaImportacao = { tipo: "dieta" | "rotina" | "modelo" | "recordatorio"; id: string };
 
@@ -70,8 +77,12 @@ function ListaDeDietas({
 }
 
 // "Importar" (4 origens) e "Importar rotina" (dieta anterior do paciente,
-// com os alimentos em cinza). Se a dieta aberta já tem conteúdo, pergunta se
-// cria uma nova dieta ou substitui — nada é sobrescrito sem escolha.
+// com os alimentos em cinza). Na importação, se a dieta aberta já tem
+// conteúdo, pergunta se cria uma nova dieta ou substitui — nada é
+// sobrescrito sem escolha. Na rotina, a aplicação principal atualiza os
+// horários e completa só as refeições vazias ou ausentes, com prévia
+// (SPEC 02/12/2026); criar outra dieta e substituir tudo continuam como
+// alternativas explícitas.
 export default function JanelaImportar({
   modo,
   dietaId,
@@ -79,6 +90,8 @@ export default function JanelaImportar({
   temConteudo,
   onFechar,
   onImportar,
+  onPreparar,
+  onRotinaAplicada,
 }: {
   modo: "importar" | "rotina";
   dietaId: string;
@@ -86,6 +99,9 @@ export default function JanelaImportar({
   temConteudo: boolean;
   onFechar: () => void;
   onImportar: (origem: OrigemDaImportacao, aplicacao: "substituir" | "nova") => Promise<boolean>;
+  // Grava o que estiver pendente no editor (false se não conseguiu).
+  onPreparar: () => Promise<boolean>;
+  onRotinaAplicada: (resumo: ResumoDaRotina) => Promise<void>;
 }) {
   const [aba, setAba] = useState<Aba>("consultas");
   const [doPaciente, setDoPaciente] = useState<DietaDeOrigem[] | null>(null);
@@ -100,6 +116,104 @@ export default function JanelaImportar({
   const [confirmando, setConfirmando] = useState(false);
   const [aplicacao, setAplicacao] = useState<"substituir" | "nova">("nova");
   const [importando, setImportando] = useState(false);
+  // Rotina
+  const [aplicacaoRotina, setAplicacaoRotina] = useState<AplicacaoDaRotina>("aplicar");
+  const [previa, setPrevia] = useState<Previa | null>(null);
+  const [ajustes, setAjustes] = useState<AjustesDaRotina>({});
+  const [carregandoPrevia, setCarregandoPrevia] = useState(false);
+  const [erroPrevia, setErroPrevia] = useState<string | null>(null);
+  const chaveRef = useRef<string>("");
+  const pedidoRef = useRef(0);
+
+  // Prévia calculada no servidor sobre o rascunho gravado (grava antes o que
+  // estiver pendente). Cada prévia nova ganha outra chave de aplicação.
+  async function carregarPrevia(dietaDeOrigem: string, comAjustes: AjustesDaRotina, gravarAntes: boolean) {
+    const pedido = ++pedidoRef.current;
+    setCarregandoPrevia(true);
+    setErroPrevia(null);
+    try {
+      if (gravarAntes && !(await onPreparar())) {
+        if (pedido === pedidoRef.current) setErroPrevia("Não foi possível gravar as últimas alterações da dieta. Tente de novo.");
+        return;
+      }
+      const resposta = await fetch(`/api/nutricao/dietas/${dietaId}/importar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ origem: { tipo: "rotina", id: dietaDeOrigem }, modo: "previa_rotina", ajustes: comAjustes }),
+      });
+      const dados = await resposta.json().catch(() => null);
+      if (pedido !== pedidoRef.current) return;
+      if (!resposta.ok) {
+        setPrevia(null);
+        setErroPrevia(dados?.erro ?? "Não foi possível montar a prévia.");
+        return;
+      }
+      chaveRef.current = crypto.randomUUID();
+      setPrevia(dados as Previa);
+    } catch {
+      if (pedido === pedidoRef.current) setErroPrevia("Não foi possível montar a prévia. Verifique a conexão.");
+    } finally {
+      if (pedido === pedidoRef.current) setCarregandoPrevia(false);
+    }
+  }
+
+  function escolherRotina(id: string) {
+    setEscolhida({ tipo: "rotina", id });
+    setAjustes({});
+    setPrevia(null);
+    if (aplicacaoRotina === "aplicar") void carregarPrevia(id, {}, true);
+  }
+
+  function mudarAplicacaoRotina(valor: AplicacaoDaRotina) {
+    setAplicacaoRotina(valor);
+    setConfirmando(false);
+    if (valor === "aplicar" && escolhida && !previa) void carregarPrevia(escolhida.id, ajustes, true);
+  }
+
+  function ajustar(origemId: string, destino: string) {
+    if (!escolhida) return;
+    // Cada refeição de destino corresponde a no máximo uma de origem.
+    const novos: AjustesDaRotina = Object.fromEntries(
+      Object.entries(ajustes).filter(([chave, valor]) => chave !== origemId && (destino === "nova" || valor !== destino))
+    );
+    novos[origemId] = destino;
+    setAjustes(novos);
+    void carregarPrevia(escolhida.id, novos, false);
+  }
+
+  async function aplicarRotina() {
+    if (!escolhida || !previa || importando) return;
+    setImportando(true);
+    try {
+      const resposta = await fetch(`/api/nutricao/dietas/${dietaId}/importar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          origem: escolhida,
+          modo: "aplicar_rotina",
+          revisao: previa.revisao,
+          assinatura: previa.assinatura,
+          ajustes,
+          chave: chaveRef.current,
+        }),
+      });
+      const dados = await resposta.json().catch(() => null);
+      if (!resposta.ok) {
+        // Conflito: a prévia é descartada; nada foi gravado.
+        if (resposta.status === 409) setPrevia(null);
+        setErroPrevia(dados?.erro ?? "Não foi possível aplicar a rotina.");
+        return;
+      }
+      await onRotinaAplicada(dados.resumo as ResumoDaRotina);
+      onFechar();
+    } catch {
+      setErroPrevia("Não foi possível aplicar a rotina. Verifique a conexão e tente de novo.");
+    } finally {
+      setImportando(false);
+    }
+  }
+
+  const pendencias = previa ? pendenciasDaProposta(previa.proposta).length : 0;
 
   useEffect(() => {
     fetch(`/api/nutricao/importacao/dietas?paciente=${pacienteId}&exceto=${dietaId}`, { cache: "no-store" })
@@ -172,7 +286,32 @@ export default function JanelaImportar({
       onHide={onFechar}
       className="w-[min(42rem,calc(100vw-1rem))]"
       footer={
-        confirmando ? (
+        modo === "rotina" ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" label="Cancelar" text onClick={onFechar} disabled={importando} />
+            {aplicacaoRotina === "aplicar" ? (
+              <>
+                {escolhida && !previa && !carregandoPrevia ? (
+                  <Button type="button" label="Atualizar prévia" icon="pi pi-refresh" outlined onClick={() => void carregarPrevia(escolhida.id, ajustes, true)} />
+                ) : null}
+                <Button
+                  type="button"
+                  label="Aplicar rotina"
+                  icon="pi pi-check"
+                  disabled={!previa || carregandoPrevia || pendencias > 0 || previa.proposta.linhas.length === 0}
+                  loading={importando}
+                  onClick={aplicarRotina}
+                />
+              </>
+            ) : aplicacaoRotina === "nova" ? (
+              <Button type="button" label="Criar outra dieta" icon="pi pi-plus" disabled={!escolhida} loading={importando} onClick={() => concluir("nova")} />
+            ) : confirmando ? (
+              <Button type="button" label="Substituir todo o conteúdo" icon="pi pi-exclamation-triangle" severity="danger" loading={importando} onClick={() => concluir("substituir")} />
+            ) : (
+              <Button type="button" label="Substituir…" severity="danger" outlined disabled={!escolhida} onClick={() => setConfirmando(true)} />
+            )}
+          </div>
+        ) : confirmando ? (
           <div className="flex justify-end gap-2">
             <Button type="button" label="Cancelar" text onClick={() => setConfirmando(false)} disabled={importando} />
             <Button type="button" label="Importar" icon="pi pi-check" loading={importando} onClick={() => concluir(aplicacao)} />
@@ -192,7 +331,81 @@ export default function JanelaImportar({
         )
       }
     >
-      {confirmando ? (
+      {modo === "rotina" ? (
+        <div>
+          <p className="mb-3 text-sm text-gray-600">
+            Escolha uma dieta anterior do paciente. Os alimentos trazidos chegam em cinza: ficam fora dos totais, do PDF e da área do
+            paciente até você confirmar cada um. Observações e hidratação da dieta anterior não são trazidas.
+          </p>
+          <ListaDeDietas
+            dietas={doPaciente}
+            escolhida={escolhida?.id ?? null}
+            onEscolher={escolherRotina}
+            vazio="Este paciente não tem outra dieta para usar como rotina."
+          />
+
+          <fieldset className="mt-4 space-y-2">
+            <legend className="sr-only">Como aplicar a rotina</legend>
+            <label className="flex items-start gap-2">
+              <RadioButton inputId="rotina-aplicar" checked={aplicacaoRotina === "aplicar"} onChange={() => mudarAplicacaoRotina("aplicar")} />
+              <span>
+                <span className="font-semibold text-gray-900">Aplicar horários e completar refeições vazias</span>
+                <span className="block text-xs text-gray-600">
+                  Os alimentos já inseridos serão mantidos. Refeições vazias ou ausentes receberão os alimentos anteriores em cinza, para
+                  sua revisão.
+                </span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <RadioButton inputId="rotina-nova" checked={aplicacaoRotina === "nova"} onChange={() => mudarAplicacaoRotina("nova")} />
+              <span>
+                Criar outra dieta com a rotina anterior
+                <span className="block text-xs text-gray-600">Abre em outra aba; a dieta aberta fica como está.</span>
+              </span>
+            </label>
+            {temConteudo ? (
+              <label className="flex items-start gap-2">
+                <RadioButton inputId="rotina-substituir" checked={aplicacaoRotina === "substituir"} onChange={() => mudarAplicacaoRotina("substituir")} />
+                <span>
+                  Substituir todo o conteúdo pela rotina anterior
+                  <span className="block text-xs text-gray-600">Refeições e alimentos atuais são trocados.</span>
+                </span>
+              </label>
+            ) : null}
+          </fieldset>
+
+          {aplicacaoRotina === "aplicar" && escolhida ? (
+            <section className="mt-4" aria-label="Prévia">
+              <h3 className="mb-2 text-sm font-semibold text-gray-900">Prévia</h3>
+              {erroPrevia ? (
+                <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-sm text-red-800">
+                  {erroPrevia}
+                </p>
+              ) : null}
+              {previa ? (
+                <>
+                  <PreviaDaRotina proposta={previa.proposta} destinos={previa.destinos} carregando={carregandoPrevia} onAjustar={ajustar} />
+                  {pendencias > 0 ? (
+                    <p className="mt-2 text-sm text-amber-800">
+                      {pendencias === 1 ? "Escolha o destino da refeição marcada" : `Escolha o destino das ${pendencias} refeições marcadas`} para
+                      aplicar.
+                    </p>
+                  ) : null}
+                </>
+              ) : carregandoPrevia ? (
+                <p className="text-sm text-gray-500">Montando a prévia…</p>
+              ) : null}
+            </section>
+          ) : null}
+
+          {aplicacaoRotina === "substituir" && confirmando ? (
+            <p role="alert" className="mt-4 rounded-md bg-red-50 p-2 text-sm text-red-800">
+              Todas as refeições e alimentos da dieta aberta serão trocados pela rotina anterior. Pode voltar à última versão salva, se
+              houver. Confirme em “Substituir todo o conteúdo”.
+            </p>
+          ) : null}
+        </div>
+      ) : confirmando ? (
         <div>
           <p className="text-gray-800">A dieta aberta já tem conteúdo. O que fazer?</p>
           <label className="mt-3 flex items-start gap-2">
@@ -212,19 +425,6 @@ export default function JanelaImportar({
               </span>
             </span>
           </label>
-        </div>
-      ) : modo === "rotina" ? (
-        <div>
-          <p className="mb-3 text-sm text-gray-600">
-            Traz refeições, horários, alimentos, quantidades e substituições de uma dieta anterior do paciente. Os alimentos chegam
-            em cinza: ficam fora dos totais, do PDF e da área do paciente até você confirmar cada um. Observações não são trazidas.
-          </p>
-          <ListaDeDietas
-            dietas={doPaciente}
-            escolhida={escolhida?.id ?? null}
-            onEscolher={(id) => setEscolhida({ tipo: "rotina", id })}
-            vazio="Este paciente não tem outra dieta para usar como rotina."
-          />
         </div>
       ) : (
         <div>

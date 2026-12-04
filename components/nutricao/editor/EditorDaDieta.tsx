@@ -13,6 +13,7 @@ import { abrirDocumento } from "@/lib/visualizador";
 import { confirmarSugestoes, temSeloDaIa } from "@/lib/nutricao/assistente";
 import { alimentosDoDocumento, documentoTemConteudo, type DocumentoDieta } from "@/lib/nutricao/dieta";
 import { formatarData, idadeEm, rotuloDoSexo } from "@/lib/nutricao/paciente";
+import { textoDoResumo } from "@/lib/nutricao/rotina";
 import AssistenteIa, { type PropostaNaTela } from "./AssistenteIa";
 import DialogoEnvio, { type OpcoesDoEnvio } from "./DialogoEnvio";
 import JanelaImportar, { type OrigemDaImportacao } from "./JanelaImportar";
@@ -797,6 +798,12 @@ export default function EditorDaDieta({
           temConteudo={documentoTemConteudo(documento)}
           onFechar={() => setImportando(null)}
           onImportar={importar}
+          onPreparar={() => gravar(false)}
+          onRotinaAplicada={async (resumo) => {
+            avisar(textoDoResumo(resumo), "success");
+            await carregar();
+            onAlterada();
+          }}
         />
       ) : null}
 

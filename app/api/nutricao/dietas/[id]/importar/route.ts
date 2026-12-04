@@ -5,6 +5,7 @@ import { registrarAcao } from "@/lib/servidor/auditoria";
 import { obterPool } from "@/lib/servidor/banco";
 import { UUID, buscarDieta, conteudoDeOrigem, novoDocumento } from "@/lib/servidor/dietas";
 import { exigirNutricionista, recusar } from "@/lib/servidor/http";
+import { aplicarRotinaNaDieta } from "@/lib/servidor/rotinaDaDieta";
 
 export const runtime = "nodejs";
 
@@ -22,7 +23,10 @@ type Origem = { tipo: "dieta" | "rotina" | "modelo" | "recordatorio"; id: string
 //
 // modo "substituir" troca o conteúdo da dieta aberta (exige a revisão atual;
 // a tela confirma antes quando há conteúdo); "nova" cria outra aba e deixa a
-// dieta aberta como está. A origem nunca é alterada.
+// dieta aberta como está. Só para a rotina: "previa_rotina" e
+// "aplicar_rotina" aplicam horários e completam refeições vazias sem tocar
+// nos alimentos já inseridos (lib/servidor/rotinaDaDieta.ts). A origem nunca
+// é alterada.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const contexto = await exigirNutricionista(request);
   if (contexto instanceof NextResponse) return contexto;
@@ -32,13 +36,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const dados = await request.json().catch(() => null);
   const origem = dados?.origem as Origem | undefined;
-  const modo = dados?.modo === "nova" ? "nova" : dados?.modo === "substituir" ? "substituir" : null;
+  const modo = (["nova", "substituir", "previa_rotina", "aplicar_rotina"] as const).find((m) => m === dados?.modo) ?? null;
 
   if (!origem || !["dieta", "rotina", "modelo", "recordatorio"].includes(origem.tipo) || !UUID.test(String(origem.id))) {
     return recusar("Origem inválida.", 400);
   }
   if (!modo) return recusar("Informe se substitui o conteúdo ou cria uma nova dieta.", 400);
   if (origem.id === id) return recusar("Escolha outra dieta como origem.", 400);
+  // Aplicar horários e completar refeições vazias: só para a rotina.
+  if ((modo === "previa_rotina" || modo === "aplicar_rotina") && origem.tipo !== "rotina") {
+    return recusar("Esta aplicação vale só para a rotina de uma dieta anterior do paciente.", 400);
+  }
 
   const destino = await buscarDieta(id);
   if (!destino) return recusar("Dieta não encontrada.", 404);
@@ -81,6 +89,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const validacao = validarDocumento(dieta.documento);
     if ("erro" in validacao) return recusar(validacao.erro, 400);
     fonte = validacao.documento;
+  }
+
+  if (modo === "previa_rotina" || modo === "aplicar_rotina") {
+    return aplicarRotinaNaDieta({ id, modo, origemId: origem.id, fonte, dados, usuarioId: contexto.usuarioId });
   }
 
   // O recordatório já vem montado (com o texto do paciente); o resto é copiado.
