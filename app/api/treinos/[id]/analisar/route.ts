@@ -1,16 +1,18 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { obterPool } from "@/lib/servidor/banco";
 import { origemPermitida, recusar } from "@/lib/servidor/http";
 import { obterContexto } from "@/lib/servidor/sessao";
 import { profissionalDeTreino, podeAcompanharAluno } from "@/lib/servidor/treinoAcesso";
-import { analisarTreino } from "@/lib/servidor/treinos";
+import { LEITURA_INTERROMPIDA_MINUTOS, analisarTreino } from "@/lib/servidor/treinos";
 
 export const runtime = "nodejs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Refaz a leitura de um treino (por exemplo, depois de uma falha).
-// Vale para o próprio paciente e para os profissionais do Treino que o acompanham.
+// Refaz a leitura de um treino (por exemplo, depois de uma falha), sem novo
+// upload. Vale para o próprio paciente e para os profissionais do Treino que
+// o acompanham. Leitura em andamento não é disparada de novo (a não ser que
+// tenha sido interrompida há mais de 10 minutos).
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -31,9 +33,12 @@ export async function POST(
     return recusar("Treino inválido.", 400);
   }
 
-  const resultado = await obterPool().query<{ patient_id: string; status: string }>(
-    "select patient_id, status from public.treinos where id = $1",
-    [id]
+  const resultado = await obterPool().query<{ patient_id: string; status: string; em_andamento: boolean }>(
+    `select patient_id, status,
+            (status = 'processando' and processando_desde is not null
+              and processando_desde >= now() - make_interval(mins => $2)) as em_andamento
+       from public.treinos where id = $1`,
+    [id, LEITURA_INTERROMPIDA_MINUTOS]
   );
 
   const treino = resultado.rows[0];
@@ -48,11 +53,11 @@ export async function POST(
     return recusar("Treino não encontrado.", 404);
   }
 
-  if (treino.status === "processando") {
+  if (treino.em_andamento) {
     return recusar("O treino já está sendo lido.", 409);
   }
 
-  void analisarTreino(id);
+  after(() => analisarTreino(id));
 
   return NextResponse.json({ sucesso: true }, { status: 202 });
 }

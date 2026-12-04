@@ -52,6 +52,14 @@ export default function InicioDoAlunoDoTreino({
       destino: "/area-paciente/relatorios",
       novidade: devolutivaNova,
     },
+    // SPEC 04/12/2026: fotos de frente, lateral e costas para o profissional comparar.
+    {
+      rotulo: "Fotos de evolução",
+      descricao: "Frente, lateral e costas para acompanhar sua evolução",
+      icone: "pi-camera",
+      destino: "/area-paciente/fotos",
+      novidade: false,
+    },
     ...(formularios.total
       ? [
           {
@@ -116,7 +124,7 @@ export default function InicioDoAlunoDoTreino({
           ))}
         </nav>
 
-        {pacienteId && <EnvioTreino pacienteId={pacienteId} />}
+        {pacienteId && <EnvioTreino pacienteId={pacienteId} contexto="treino" />}
 
         <CartaoDeNotificacoes titulo="Notificações do treino" convite="Receba um aviso no celular quando chegar a devolutiva do seu Personal Trainer." />
       </div>

@@ -179,7 +179,8 @@ conferir("depois da troca, cai na Área do Paciente", a.pagina.url().endsWith("/
 const inicio = (await a.pagina.locator("main").textContent()) ?? "";
 conferir("início só com o Treino", inicio.includes("Área do aluno") && inicio.includes("Meu treino") && !inicio.includes("nutricional") && !inicio.includes("Pagamentos") && !inicio.includes("Dieta"), inicio.slice(0, 400));
 const menu = (await a.pagina.locator("nav.barra-inferior").textContent()) ?? "";
-conferir("menu inferior: Início, Treino e Relatórios", menu.includes("Treino") && menu.includes("Relatórios") && !menu.includes("Dieta") && !menu.includes("Fotos") && !menu.includes("Pagamentos"), menu);
+// Fotos de evolução liberadas ao aluno do Treino (SPEC 04/12/2026).
+conferir("menu inferior: Início, Treino, Fotos e Relatórios", menu.includes("Treino") && menu.includes("Fotos") && menu.includes("Relatórios") && !menu.includes("Dieta") && !menu.includes("Pagamentos"), menu);
 await a.pagina.screenshot({ path: path.join(PASTA, "t7b-inicio-aluno.png"), fullPage: true });
 await a.pagina.goto(`${B}/area-paciente/dietas`, { waitUntil: "networkidle" });
 await a.pagina.waitForTimeout(1500);

@@ -63,6 +63,9 @@ export type Exercicio = {
   carga_kg: number | null;
   // Instruções do treino original (ajustes de banco, cadência, tempo de esteira...).
   observacao: string | null;
+  // Leitura do treino enviado (SPEC 04/12/2026): faixa escrita no original
+  // ("8 a 12") quando repeticoes é a média arredondada dela.
+  repeticoes_faixa?: string | null;
   // Prescrição do editor (T4a): item da biblioteca, vídeo, Opção e detalhes.
   exercicio_id?: string | null;
   video_url?: string | null;
@@ -166,6 +169,72 @@ export function kcalSemanais(plano: PlanoDeTreino) {
 
 export function formatarNumero(valor: number) {
   return Math.round(valor).toLocaleString("pt-BR");
+}
+
+// ---------------------------------------------------------------------------
+// Análise do treino enviado pelo aluno (SPEC 04/12/2026). Mesma conta de
+// volumePorGrupo, com o que falta sinalizado: dado ausente não vira zero
+// "completo" e o total fica parcial.
+
+// Volume de um exercício: séries × repetições e séries × repetições × carga.
+// Ex.: 3 × 10 × 20 kg = 30 repetições e 600 kg de volume de carga.
+export function volumeDoExercicio(exercicio: Pick<Exercicio, "series" | "repeticoes" | "repeticoes_max" | "carga_kg">) {
+  const repeticoes = repeticoesDoVolume(exercicio);
+  const total = exercicio.series !== null && repeticoes !== null && repeticoes !== undefined ? exercicio.series * repeticoes : null;
+  return { repeticoes: total, cargaKg: total !== null && exercicio.carga_kg !== null ? total * exercicio.carga_kg : null };
+}
+
+export type GrupoDaAnalise = VolumeDoGrupo & {
+  exercicios: number;
+  semSeries: number;
+  semRepeticoes: number;
+  semCarga: number;
+  // Repetições em faixa no original: o total usa a média arredondada.
+  aproximado: boolean;
+};
+
+export function analiseDoVolume(plano: PlanoDeTreino) {
+  const porGrupo = new Map<string, GrupoDaAnalise>(
+    volumePorGrupo(plano).map((v) => [v.grupo, { ...v, exercicios: 0, semSeries: 0, semRepeticoes: 0, semCarga: 0, aproximado: false }])
+  );
+  let foraDosGrupos = 0;
+  for (const dia of plano.dias) {
+    for (const exercicio of dia.exercicios) {
+      const grupo = porGrupo.get(exercicio.grupo);
+      if (!grupo) {
+        foraDosGrupos += 1;
+        continue;
+      }
+      grupo.exercicios += 1;
+      if (exercicio.series === null) grupo.semSeries += 1;
+      if (repeticoesDoVolume(exercicio) === null || repeticoesDoVolume(exercicio) === undefined) grupo.semRepeticoes += 1;
+      if (exercicio.carga_kg === null) grupo.semCarga += 1;
+      if (exercicio.repeticoes_faixa?.trim()) grupo.aproximado = true;
+    }
+  }
+  const grupos = [...porGrupo.values()].filter((g) => g.exercicios > 0);
+  return {
+    grupos,
+    // Séries/repetições: parcial se algum exercício não informou.
+    parcial: grupos.some((g) => g.semSeries > 0 || g.semRepeticoes > 0),
+    // Volume de carga: parcial se algum exercício não tem carga.
+    cargaParcial: grupos.some((g) => g.semCarga > 0 || g.semSeries > 0 || g.semRepeticoes > 0),
+    semCarga: grupos.every((g) => g.semCarga === g.exercicios),
+    aproximado: grupos.some((g) => g.aproximado),
+    foraDosGrupos,
+  };
+}
+
+// Gasto calórico estimado por sessão e na semana. Sessão sem estimativa fica
+// "não disponível" e o total da semana, parcial.
+export function kcalDaAnalise(plano: PlanoDeTreino) {
+  const porDia = plano.dias.map((dia) => ({ dia: dia.dia, titulo: dia.titulo, kcal: typeof dia.kcal_estimadas === "number" ? dia.kcal_estimadas : null }));
+  const conhecidos = porDia.filter((d) => d.kcal !== null);
+  return {
+    porDia,
+    semanal: conhecidos.length ? conhecidos.reduce((total, d) => total + (d.kcal as number), 0) : null,
+    parcial: conhecidos.length > 0 && conhecidos.length < porDia.length,
+  };
 }
 
 // Confere o plano que volta da edição do paciente antes de gravar.

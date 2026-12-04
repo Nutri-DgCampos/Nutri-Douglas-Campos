@@ -1,9 +1,8 @@
 import fs from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { hojeNoBrasil } from "@/lib/cronograma";
-import { removerArquivo, resolverCaminho } from "@/lib/servidor/arquivos";
+import { BUCKETS, removerArquivo, resolverCaminho, tipoDoArquivo } from "@/lib/servidor/arquivos";
 import { obterPool } from "@/lib/servidor/banco";
-import { recusarAlunoDoTreino } from "@/lib/servidor/clinica";
 import { origemPermitida, recusar } from "@/lib/servidor/http";
 import { obterContexto } from "@/lib/servidor/sessao";
 
@@ -26,12 +25,9 @@ async function pacienteConectado(request: Request) {
     return recusar("Somente pacientes enviam fotos.", 403);
   }
 
-  const alunoDoTreino = recusarAlunoDoTreino(contexto);
-
-  if (alunoDoTreino) {
-    return alunoDoTreino;
-  }
-
+  // Aluno próprio de educador físico também envia as fotos de evolução
+  // (SPEC 04/12/2026): o histórico é o mesmo (fotos_evolucao), pelo cadastro
+  // da sessão.
   return contexto.pacienteId;
 }
 
@@ -60,12 +56,16 @@ export async function POST(request: Request) {
   const caminho = typeof dados?.caminho === "string" ? dados.caminho : "";
   const destino = resolverCaminho("fotos", caminho);
 
-  if (!PERFIS.includes(perfil) || !destino || !caminho.startsWith(`${pacienteId}/`)) {
-    return recusar("Foto inválida.", 400);
+  if (!PERFIS.includes(perfil) || !destino || !caminho.startsWith(`${pacienteId}/`) || !tipoDoArquivo("fotos", caminho)) {
+    return recusar("Foto inválida. Envie JPG, PNG ou WEBP.", 400);
   }
 
   try {
-    await fs.access(destino);
+    const info = await fs.stat(destino);
+    if (info.size > BUCKETS.fotos.tamanhoMaximo) {
+      await apagarArquivo(caminho);
+      return recusar("A foto deve ter no máximo 10 MB.", 413);
+    }
   } catch {
     return recusar("O arquivo da foto não foi encontrado.", 400);
   }

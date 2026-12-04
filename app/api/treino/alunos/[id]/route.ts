@@ -8,6 +8,7 @@ import { DadosInvalidos, desvincular, listarEducadores, vincular, vinculosDoAlun
 import { recusar } from "@/lib/servidor/http";
 import { academiaDoAluno, listarAcademias } from "@/lib/servidor/treinoBiblioteca";
 import { exigirAdminDoTreino, exigirProfissionalDeTreino, podeAcompanharAluno } from "@/lib/servidor/treinoAcesso";
+import { LEITURA_INTERROMPIDA_MINUTOS } from "@/lib/servidor/treinos";
 import { EmailJaCadastrado } from "@/lib/servidor/usuarios";
 
 export const runtime = "nodejs";
@@ -20,12 +21,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   if (!UUID.test(id) || !(await podeAcompanharAluno(profissional, id))) return recusar("Aluno não encontrado.", 404);
 
-  const [aluno, treino, vinculos, desconfortos, educadores, cadastro, vigente, academia, academias] = await Promise.all([
+  const [aluno, envios, vinculos, desconfortos, educadores, cadastro, vigente, academia, academias] = await Promise.all([
     obterPool().query<{ id: string; nome: string }>("select id, name as nome from public.patients where id = $1", [id]),
+    // Treinos enviados pelo aluno, com a análise de cada envio (SPEC 04/12/2026).
     obterPool().query(
-      `select id, status, erro, file_name, storage_path, texto_enviado, plano, comentario_ia, created_at, atualizado_em
-         from public.treinos where patient_id = $1 order by created_at desc limit 1`,
-      [id]
+      `select id, status, file_name, storage_path, texto_enviado, contexto_envio, created_at, analisado_em, atualizado_em,
+              plano, comentario_ia, lacunas, dias_estimados, peso_usado::float as peso_usado, peso_origem,
+              to_char(peso_data, 'YYYY-MM-DD') as peso_data,
+              case when status = 'falhou' then erro end as erro,
+              (status = 'processando' and (processando_desde is null or processando_desde < now() - make_interval(mins => $2))) as interrompida
+         from public.treinos where patient_id = $1 order by created_at desc limit 50`,
+      [id, LEITURA_INTERROMPIDA_MINUTOS]
     ),
     vinculosDoAluno(id),
     desconfortosDoAluno(id),
@@ -50,7 +56,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return NextResponse.json({
     admin: profissional.admin,
     aluno: aluno.rows[0],
-    treino: treino.rows[0] ?? null,
+    treino: envios.rows[0] ?? null,
+    envios: envios.rows,
     vinculos,
     desconfortos,
     educadores: educadores?.filter((e) => e.ativo).map((e) => ({ usuario_id: e.usuario_id, nome: e.nome })) ?? null,

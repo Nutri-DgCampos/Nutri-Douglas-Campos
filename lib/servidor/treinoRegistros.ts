@@ -52,6 +52,12 @@ export class RegistroBloqueado extends Error {}
 // externa publicada. Chamado quando a IA conclui. "Ler novamente" com
 // resultado diferente publica uma nova versão (a anterior fica); com o mesmo
 // resultado, nada muda.
+//
+// SPEC 04/12/2026: com prescrição do profissional publicada (inclusive de
+// plano vencido), o anexo do aluno NÃO vira prescrição: fica só como envio
+// com a análise, sem substituir o programa, arquivar nada ou mexer nos
+// registros. A adoção como programa é do profissional, pelo editor. Sem
+// prescrição profissional (fluxo da Nutrição), a regra é a de antes.
 export async function publicarPrescricaoExterna(treinoId: string) {
   await obterPool().query(
     `insert into public.treino_prescricoes (patient_id, origem, treino_id, versao, plano)
@@ -59,7 +65,11 @@ export async function publicarPrescricaoExterna(treinoId: string) {
             (select count(*) + 1 from public.treino_prescricoes p where p.treino_id = t.id), t.plano
        from public.treinos t
       where t.id = $1 and t.status = 'concluido' and t.plano is not null
-        and not exists (select 1 from public.treino_prescricoes p where p.treino_id = t.id and p.plano = t.plano)`,
+        and not exists (select 1 from public.treino_prescricoes p where p.treino_id = t.id and p.plano = t.plano)
+        and not exists (
+          select 1 from public.treino_prescricoes pp
+           where pp.patient_id = t.patient_id and pp.origem = 'profissional' and pp.status = 'publicada'
+             and pp.modalidade = 'musculacao' and pp.arquivada_em is null)`,
     [treinoId]
   );
 }

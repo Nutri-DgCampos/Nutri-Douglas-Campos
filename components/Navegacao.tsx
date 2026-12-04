@@ -237,10 +237,12 @@ const ITENS_PACIENTE: Item[] = [
   { rotulo: "Pagamentos", icone: "pi-credit-card", destino: "/area-paciente/pagamentos" },
 ];
 
-// Aluno próprio de educador físico (T7b): só o Treino.
+// Aluno próprio de educador físico (T7b): só o Treino (com as fotos de
+// evolução, SPEC 04/12/2026).
 const ITENS_ALUNO_DO_TREINO: Item[] = [
-  { rotulo: "Início", icone: "pi-home", destino: "/area-paciente" },
+  { rotulo: "Início", icone: "pi-home", destino: "/area-paciente", prefixos: ["/area-paciente/formularios"] },
   { rotulo: "Treino", icone: "pi-bolt", destino: "/area-paciente/treino" },
+  { rotulo: "Fotos", icone: "pi-camera", destino: "/area-paciente/fotos" },
   { rotulo: "Relatórios", icone: "pi-chart-bar", destino: "/area-paciente/relatorios" },
 ];
 

@@ -92,6 +92,10 @@ export const BUCKETS: Record<string, Bucket> = {
 // Buckets em que o paciente grava e lê só dentro da pasta do próprio cadastro.
 const PASTA_DO_PACIENTE = ["exames", "treinos", "fotos"];
 
+// Aluno próprio de educador físico (só Treino): treino e fotos de evolução
+// (SPEC 04/12/2026), nunca exames nem outros buckets.
+const DO_ALUNO_DO_TREINO = ["treinos", "fotos"];
+
 // Buckets em que só o nutricionista grava e gerencia.
 const SO_NUTRICIONISTA = ["dietas", "identidade", "avaliacoes", "documentos", "orientacoes", "receitas"];
 
@@ -146,9 +150,9 @@ export function podeEnviar(
   }
 
   // Exame, treino e fotos: o paciente grava na pasta do próprio cadastro.
-  // Aluno próprio de educador físico: só o treino.
+  // Aluno próprio de educador físico: só treino e fotos.
   if (PASTA_DO_PACIENTE.includes(bucket)) {
-    if (contexto.somenteTreino && bucket !== "treinos") return false;
+    if (contexto.somenteTreino && !DO_ALUNO_DO_TREINO.includes(bucket)) return false;
     return Boolean(contexto.pacienteId) && caminho.startsWith(`${contexto.pacienteId}/`);
   }
 
@@ -183,6 +187,7 @@ export async function podeBaixar(
   }
 
   if (PASTA_DO_PACIENTE.includes(bucket)) {
+    if (contexto.somenteTreino && !DO_ALUNO_DO_TREINO.includes(bucket)) return false;
     return Boolean(contexto.pacienteId) && caminho.startsWith(`${contexto.pacienteId}/`);
   }
 

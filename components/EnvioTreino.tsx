@@ -7,13 +7,9 @@ import { Dialog } from "primereact/dialog";
 import { InputTextarea } from "primereact/inputtextarea";
 import { api } from "@/lib/api";
 import { avisar } from "@/lib/avisos";
+import { lendoEnvio, nomeDoEnvio, situacaoDoEnvio, type EnvioDeTreino } from "@/components/treino/AnaliseDoTreinoEnviado";
 
-export type TreinoEnviado = {
-  id: string;
-  status: "pendente" | "processando" | "concluido" | "falhou";
-  file_name: string | null;
-  created_at: string;
-};
+export type TreinoEnviado = Pick<EnvioDeTreino, "id" | "status" | "file_name" | "storage_path" | "created_at" | "interrompida">;
 
 const TIPOS: Record<string, string> = {
   "application/pdf": "pdf",
@@ -34,8 +30,24 @@ function extensaoDoArquivo(arquivo: File) {
   return extensao === "jpeg" ? "jpg" : Object.values(TIPOS).includes(extensao) ? extensao : null;
 }
 
-// Envio do treino pelo paciente. A IA organiza por dia da semana.
-export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
+// Envio do treino pelo paciente ou aluno: arquivo ou texto colado. A IA
+// organiza por sessão e estima volume e kcal; cada envio fica guardado com a
+// sua análise em "Treinos enviados" (SPEC 04/12/2026). "Meu treino" é outra
+// coisa: a prescrição vigente e os registros de execução.
+export default function EnvioTreino({
+  pacienteId,
+  contexto = "nutricao",
+  onEnviado,
+  compacto = false,
+}: {
+  pacienteId: string;
+  // Área de onde o envio é feito (o servidor força "treino" para o aluno
+  // só do Treino).
+  contexto?: "nutricao" | "treino";
+  onEnviado?: () => void;
+  // Na própria tela de treinos enviados: sem o atalho "Ver análise".
+  compacto?: boolean;
+}) {
   const entrada = useRef<HTMLInputElement>(null);
   const [treino, setTreino] = useState<TreinoEnviado | null | undefined>(undefined);
   // Treino enviado pelo profissional (prescrição vigente) ou planilha de
@@ -45,30 +57,26 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
   const [enviando, setEnviando] = useState(false);
   const [colando, setColando] = useState(false);
   const [texto, setTexto] = useState("");
+  const [tentando, setTentando] = useState(false);
 
   const carregar = useCallback(async () => {
-    const { data } = await api
-      .from("treinos")
-      .select("id, status, file_name, created_at")
-      .eq("patient_id", pacienteId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    setTreino((data as TreinoEnviado | null) ?? null);
+    const dados = await fetch("/api/treinos", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    setTreino(((dados?.envios ?? [])[0] as TreinoEnviado | undefined) ?? null);
 
     const resumo = await fetch("/api/area-paciente/treino/resumo", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     setDoProfissional(Boolean(resumo?.planilhas || (resumo?.musculacao && resumo.musculacao.origem === "profissional")));
-  }, [pacienteId]);
+  }, []);
 
   useEffect(() => {
     carregar();
-  }, [carregar]);
+  }, [carregar, pacienteId]);
 
   // Acompanha a leitura pela IA.
-  const lendo = treino?.status === "pendente" || treino?.status === "processando";
+  const lendo = treino ? lendoEnvio(treino) : false;
 
   useEffect(() => {
     if (!lendo) return;
@@ -81,7 +89,7 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
     const resposta = await fetch("/api/treinos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(corpo),
+      body: JSON.stringify({ ...corpo, contexto }),
     });
 
     if (!resposta.ok) {
@@ -89,8 +97,9 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
       throw new Error(resultado?.erro ?? "Não foi possível registrar o treino.");
     }
 
-    avisar("Treino enviado! Estamos organizando por dia da semana.", "success");
+    avisar("Treino enviado! Estamos lendo e organizando por sessão.", "success");
     await carregar();
+    onEnviado?.();
   }
 
   async function enviarArquivo(arquivo: File) {
@@ -120,8 +129,8 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
 
       await registrar({ caminho, nome: arquivo.name });
     } catch (erro) {
-      console.error("Erro ao enviar treino:", erro);
-      avisar("Não foi possível enviar o treino. Tente novamente.", "error");
+      console.error("Erro ao enviar treino:", erro instanceof Error ? erro.message : erro);
+      avisar(erro instanceof Error && erro.message ? erro.message : "Não foi possível enviar o treino. Tente novamente.", "error");
     } finally {
       setEnviando(false);
       if (entrada.current) entrada.current.value = "";
@@ -148,31 +157,39 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
   }
 
   async function tentarDeNovo() {
-    if (!treino) return;
-
-    await fetch(`/api/treinos/${treino.id}/analisar`, { method: "POST" });
+    if (!treino || tentando) return;
+    setTentando(true);
+    const resposta = await fetch(`/api/treinos/${treino.id}/analisar`, { method: "POST" });
+    setTentando(false);
+    if (!resposta.ok && resposta.status !== 409) avisar("Não foi possível ler o treino novamente.", "error");
     await carregar();
+    onEnviado?.();
   }
 
+  const situacao = treino ? situacaoDoEnvio(treino) : null;
+  const precisaTentar = treino && (treino.status === "falhou" || treino.interrompida);
+
   return (
-    <section className="cartao mt-4 p-4">
+    <section className="cartao mt-4 p-4" aria-label="Enviar treino">
       <div className="flex items-center gap-4">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-50 text-primary-700">
-          <i className="pi pi-bolt text-lg" aria-hidden />
+          <i className="pi pi-upload text-lg" aria-hidden />
         </span>
 
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-gray-900">Treino</h2>
+          <h2 className="font-semibold text-gray-900">{treino ? "Treino enviado por você" : "Enviar treino"}</h2>
           <p className="text-sm text-gray-500">
-            {lendo
-              ? "Organizando seu treino por dia da semana..."
-              : doProfissional
-                ? "Seu treino enviado pelo profissional está disponível."
-                : treino?.status === "concluido"
-                ? "Seu treino organizado, com volume e gasto estimado."
-                : treino?.status === "falhou"
-                  ? "Não conseguimos ler o treino enviado."
-                  : "Anexe seu treino para organizarmos por dia da semana."}
+            {treino === undefined
+              ? "Carregando…"
+              : lendo
+                ? "Lendo seu treino, isso leva alguns segundos."
+                : precisaTentar
+                  ? "Não conseguimos ler o último treino enviado. Ele continua guardado."
+                  : doProfissional
+                    ? "Seu treino enviado pelo profissional está disponível."
+                    : treino === null
+                      ? "Anexe ou cole o treino que você recebeu: organizamos por sessão, com volume e gasto calórico estimado."
+                      : `${nomeDoEnvio(treino)} · ${situacao?.rotulo.toLowerCase()}.`}
           </p>
         </div>
       </div>
@@ -182,6 +199,7 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
         type="file"
         accept={ACEITOS}
         className="sr-only"
+        aria-label="Arquivo do treino"
         onChange={(evento) => {
           const arquivo = evento.target.files?.[0];
           if (arquivo) enviarArquivo(arquivo);
@@ -189,51 +207,49 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
       />
 
       {lendo ? (
-        <div className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-gray-50 p-3 text-sm text-gray-600">
+        <div className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-gray-50 p-3 text-sm text-gray-600" role="status">
           <i className="pi pi-spin pi-spinner" aria-hidden />
-          Lendo o treino, isso leva alguns segundos.
+          Lendo o treino. Pode sair desta tela: a leitura continua.
         </div>
-      ) : (
+      ) : null}
+
+      {treino && !compacto ? (
+        <Link href={`/area-paciente/treinos-enviados?id=${treino.id}`} className="p-button mt-4 flex w-full justify-center gap-2 font-bold">
+          <i className="pi pi-chart-bar" aria-hidden />
+          Ver análise
+        </Link>
+      ) : null}
+
+      {precisaTentar ? (
+        <Button type="button" icon="pi pi-refresh" label="Tentar novamente" className="mt-3 w-full" outlined loading={tentando} onClick={tentarDeNovo} />
+      ) : null}
+
+      {!lendo ? (
         <>
-          {(treino?.status === "concluido" || doProfissional) && (
-            <Link href="/area-paciente/treino" className="p-button mt-4 flex w-full justify-center gap-2 font-bold">
-              <i className="pi pi-list" aria-hidden />
-              Ver meu treino
-            </Link>
-          )}
-
-          {treino?.status === "falhou" && (
-            <Button
-              type="button"
-              icon="pi pi-refresh"
-              label="Tentar ler novamente"
-              className="mt-4 w-full"
-              onClick={tentarDeNovo}
-            />
-          )}
-
           <div className="mt-3 grid grid-cols-2 gap-2">
             <Button
               type="button"
-              icon="pi pi-upload"
-              label={enviando ? "Enviando..." : treino ? "Novo arquivo" : "Anexar treino"}
+              icon="pi pi-paperclip"
+              label={enviando ? "Enviando..." : treino ? "Enviar novo treino" : "Anexar treino"}
               loading={enviando}
               outlined
               onClick={() => entrada.current?.click()}
             />
-            <Button
-              type="button"
-              icon="pi pi-clipboard"
-              label="Colar texto"
-              outlined
-              disabled={enviando}
-              onClick={() => setColando(true)}
-            />
+            <Button type="button" icon="pi pi-clipboard" label="Colar texto" outlined disabled={enviando} onClick={() => setColando(true)} />
           </div>
 
-          <p className="mt-2 text-center text-xs text-gray-500">PDF, Word, Excel, foto ou texto copiado.</p>
+          <p className="mt-2 text-center text-xs text-gray-500">PDF, Word, Excel, foto (JPG ou PNG) ou texto, até 20 MB.</p>
         </>
-      )}
+      ) : null}
+
+      {/* "Meu treino": prescrição vigente e registros (na Nutrição, o treino
+          lido vira a prescrição externa quando não há a do profissional). */}
+      {(doProfissional || treino?.status === "concluido") && !compacto ? (
+        <Link href="/area-paciente/treino" className="p-button p-button-outlined mt-3 flex w-full justify-center gap-2 font-bold">
+          <i className="pi pi-list" aria-hidden />
+          Ver meu treino
+        </Link>
+      ) : null}
 
       <Dialog
         header="Colar treino"
@@ -257,6 +273,7 @@ export default function EnvioTreino({ pacienteId }: { pacienteId: string }) {
           autoResize={false}
           maxLength={30000}
           className="w-full"
+          aria-label="Texto do treino"
           placeholder={"Treino A - Peito\nSupino reto 4x10\nCrucifixo 3x12..."}
         />
       </Dialog>

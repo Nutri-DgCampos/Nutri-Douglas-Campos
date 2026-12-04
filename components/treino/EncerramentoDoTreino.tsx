@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Button } from "primereact/button";
 import { InputTextarea } from "primereact/inputtextarea";
 import EscolhaDeRenovacao from "@/components/EscolhaDeRenovacao";
@@ -82,6 +83,7 @@ export default function EncerramentoDoTreino() {
               {e.decisao === "renovar" ? " A renovação segue as condições combinadas com ele." : " Você pode procurá-lo para renovar depois."}
             </span>
           </p>
+          <AtualizarTreinoEFotos />
         </section>
       ))}
     </>
@@ -191,6 +193,20 @@ function FormularioDeEncerramento({
       <p className="mt-2 text-xs text-gray-500">
         Desejar renovar não renova nem cobra nada sozinho: o profissional confirma as condições. Não desejar renovar não encerra o plano antes do vencimento.
       </p>
+      <AtualizarTreinoEFotos />
     </section>
+  );
+}
+
+// Atalho discreto (SPEC 04/12/2026): enviar um treino novo ou fotos de
+// evolução é opcional e não condiciona a renovação.
+function AtualizarTreinoEFotos() {
+  return (
+    <p className="mt-3 text-center text-sm">
+      <Link href="/area-paciente/treinos-enviados" className="text-primary-700 underline">
+        Atualizar treino e fotos
+      </Link>
+      <span className="block text-xs text-gray-500">Opcional: não é preciso para renovar.</span>
+    </p>
   );
 }

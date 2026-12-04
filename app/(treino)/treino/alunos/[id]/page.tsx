@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "primereact/button";
 import { Dropdown } from "primereact/dropdown";
-import { Message } from "primereact/message";
 import { Skeleton } from "primereact/skeleton";
 import BotaoVoltar from "@/components/BotaoVoltar";
 import ComparativoFotos from "@/components/ComparativoFotos";
@@ -17,23 +16,11 @@ import { CartaoDoAluno, type DadosDoAluno } from "@/components/treino/CadastroDo
 import DadosFisicosDoAluno from "@/components/treino/DadosFisicosDoAluno";
 import ListaDeDesconfortos, { type DesconfortoNaTela } from "@/components/treino/ListaDeDesconfortos";
 import PlanoEPagamento from "@/components/treino/PlanoEPagamento";
-import { api } from "@/lib/api";
+import AnaliseDoTreinoEnviado, { dataHora, lendoEnvio, nomeDoEnvio, situacaoDoEnvio, type EnvioDeTreino } from "@/components/treino/AnaliseDoTreinoEnviado";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
-import { abrirDocumento } from "@/lib/visualizador";
 import type { PlanoDeTreino } from "@/lib/treino";
 
-type Treino = {
-  id: string;
-  status: "pendente" | "processando" | "concluido" | "falhou";
-  erro: string | null;
-  file_name: string | null;
-  storage_path: string | null;
-  texto_enviado: string | null;
-  plano: PlanoDeTreino | null;
-  comentario_ia: string | null;
-  created_at: string;
-  atualizado_em: string | null;
-};
+type Treino = EnvioDeTreino & { atualizado_em: string | null };
 
 type Vinculo = { profissional_id: string; nome: string; ativo: boolean; inicio: string };
 
@@ -41,6 +28,8 @@ type Painel = {
   admin: boolean;
   aluno: { id: string; nome: string };
   treino: Treino | null;
+  // Treinos enviados pelo aluno, do mais recente (SPEC 04/12/2026).
+  envios: Treino[];
   vinculos: Vinculo[];
   desconfortos: DesconfortoNaTela[];
   educadores: { usuario_id: string; nome: string }[] | null;
@@ -60,7 +49,7 @@ export default function AlunoNoTreinoPage() {
   const daFicha = useSearchParams().get("de") === "ficha";
 
   const [painel, setPainel] = useState<Painel | null | undefined>(undefined);
-  const [lendoDeNovo, setLendoDeNovo] = useState(false);
+  const [envioEscolhido, setEnvioEscolhido] = useState<string | null>(null);
   const [educadorEscolhido, setEducadorEscolhido] = useState<string | null>(null);
   const [salvandoVinculo, setSalvandoVinculo] = useState(false);
   const [salvandoAcademia, setSalvandoAcademia] = useState(false);
@@ -77,8 +66,9 @@ export default function AlunoNoTreinoPage() {
       .catch(() => setPainel(null));
   }, [buscar]);
 
-  const treino = painel?.treino ?? null;
-  const lendo = treino?.status === "pendente" || treino?.status === "processando";
+  const envios = painel?.envios ?? [];
+  const treino = envios.find((e) => e.id === envioEscolhido) ?? envios[0] ?? null;
+  const lendo = envios.some(lendoEnvio);
 
   useEffect(() => {
     if (!lendo) return;
@@ -86,22 +76,9 @@ export default function AlunoNoTreinoPage() {
     return () => clearInterval(intervalo);
   }, [lendo, carregar]);
 
-  async function abrirOriginal() {
-    if (!treino?.storage_path) return;
-    const { data, error } = await api.storage.from("treinos").createSignedUrl(treino.storage_path, 300);
-    if (error || !data) {
-      avisar("Não foi possível abrir o arquivo.", "error");
-      return;
-    }
-    abrirDocumento(data.signedUrl);
-  }
-
-  async function lerDeNovo() {
-    if (!treino) return;
-    setLendoDeNovo(true);
-    const resposta = await fetch(`/api/treinos/${treino.id}/analisar`, { method: "POST" });
-    setLendoDeNovo(false);
-    if (!resposta.ok) {
+  async function lerDeNovo(id: string) {
+    const resposta = await fetch(`/api/treinos/${id}/analisar`, { method: "POST" });
+    if (!resposta.ok && resposta.status !== 409) {
       avisar("Não foi possível ler o treino novamente.", "error");
       return;
     }
@@ -181,22 +158,6 @@ export default function AlunoNoTreinoPage() {
                 <Button type="button" outlined icon="pi pi-sync" label="Elaborar Ciclismo" onClick={() => router.push(`/treino/alunos/${params.id}/ciclismo`)} />
               </div>
 
-              {treino && (
-                <div className="flex flex-wrap gap-2">
-                  {treino.storage_path && (
-                    <Button type="button" outlined icon="pi pi-file" label="Arquivo enviado" onClick={abrirOriginal} />
-                  )}
-                  <Button
-                    type="button"
-                    outlined
-                    icon="pi pi-refresh"
-                    label="Ler novamente"
-                    loading={lendoDeNovo || lendo}
-                    disabled={lendo}
-                    onClick={lerDeNovo}
-                  />
-                </div>
-              )}
             </div>
 
             <div className="space-y-4">
@@ -325,49 +286,39 @@ export default function AlunoNoTreinoPage() {
                   </div>
                 )
               ) : (
-                <>
-                  <p className="text-sm text-gray-500">
-                    Enviado em {new Date(treino.created_at).toLocaleDateString("pt-BR")}
-                    {treino.atualizado_em &&
-                      ` · ajustado pelo aluno em ${new Date(treino.atualizado_em).toLocaleDateString("pt-BR")}`}
-                    {treino.storage_path || treino.texto_enviado ? " · treino de origem externa (enviado pelo aluno)" : ""}
-                  </p>
-
-                  {lendo && (
-                    <Message severity="info" text="A IA está lendo o treino. Aguarde alguns segundos." className="w-full justify-start" />
-                  )}
-
-                  {treino.status === "falhou" && (
-                    <Message severity="error" text={`Não foi possível ler o treino. ${treino.erro ?? ""}`} className="w-full justify-start" />
-                  )}
-
-                  {treino.comentario_ia && (
-                    <section className="cartao p-5">
-                      <h2 className="font-bold text-gray-900">Leitura da IA</h2>
-                      <p className="mt-2 whitespace-pre-line text-gray-700">{treino.comentario_ia}</p>
-                    </section>
-                  )}
-
-                  {treino.plano ? (
-                    painel.vigente?.origem === "profissional" ? (
-                      <details className="cartao p-5">
-                        <summary className="cursor-pointer font-bold text-gray-900">Treino enviado pelo aluno (não é o vigente)</summary>
-                        <div className="mt-3">
-                          <PainelTreino plano={treino.plano} />
-                        </div>
-                      </details>
-                    ) : (
-                      <PainelTreino plano={treino.plano} />
-                    )
+                // Treinos enviados pelo aluno (SPEC 04/12/2026): cada envio com o
+                // original e a análise dele. Envio externo: a leitura da IA não
+                // é a aprovação de uma prescrição; com prescrição do
+                // profissional, o anexo não a substitui.
+                <section className="cartao space-y-4 p-5" aria-label="Treinos enviados pelo aluno">
+                  <div>
+                    <h2 className="font-bold text-gray-900">Treinos enviados pelo aluno</h2>
+                    <p className="text-sm text-gray-500">
+                      Envio externo, lido pela IA.
+                      {painel.vigente?.origem === "profissional"
+                        ? " Não substitui o treino vigente prescrito no sistema."
+                        : " Sem prescrição do profissional, o último treino lido vale como treino externo do aluno."}
+                    </p>
+                  </div>
+                  {envios.length > 1 ? (
+                    <label className="flex flex-col gap-1 text-sm text-gray-700 sm:flex-row sm:items-center">
+                      <span className="shrink-0">Envio:</span>
+                      <select
+                        className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2 py-1.5"
+                        aria-label="Envio do aluno"
+                        value={treino.id}
+                        onChange={(e) => setEnvioEscolhido(e.target.value)}
+                      >
+                        {envios.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {dataHora(e.created_at)} · {nomeDoEnvio(e)} · {situacaoDoEnvio(e).rotulo}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                   ) : null}
-
-                  {treino.texto_enviado && (
-                    <details className="cartao p-5">
-                      <summary className="cursor-pointer font-bold text-gray-900">Texto enviado pelo aluno</summary>
-                      <pre className="mt-3 whitespace-pre-wrap font-sans text-sm text-gray-700">{treino.texto_enviado}</pre>
-                    </details>
-                  )}
-                </>
+                  <AnaliseDoTreinoEnviado key={treino.id} envio={treino} onTentarDeNovo={() => lerDeNovo(treino.id)} permitirReler />
+                </section>
               )}
 
               <RegistrosDoTreino pacienteId={params.id} />

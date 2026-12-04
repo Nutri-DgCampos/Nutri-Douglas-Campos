@@ -1,11 +1,10 @@
 import ExcelJS from "exceljs";
 import mammoth from "mammoth";
-import OpenAI from "openai";
 import { DIAS, GRUPOS, OUTROS_GRUPOS, planoValido } from "@/lib/treino";
 import { lerArquivo, resolverCaminho, tipoDoArquivo } from "./arquivos";
 import { obterPool } from "./banco";
 import { publicarPrescricaoExterna } from "./treinoRegistros";
-import { clienteDaIa, iaSimulada, registrarUsoDaIa } from "./ia";
+import { clienteDaIa, iaSimulada, registrarEntradaSimulada, registrarUsoDaIa } from "./ia";
 
 // Leitura do treino enviado pelo paciente: a IA lê o arquivo (inclusive foto
 // ou PDF escaneado), organiza por dia da semana e estima o gasto calórico.
@@ -83,16 +82,62 @@ const ESQUEMA = {
   },
 } as const;
 
-async function atualizar(id: string, campos: Record<string, unknown>) {
+// Leitura do treino enviado pelo aluno (SPEC 04/12/2026): os mesmos dados e
+// regras de cálculo, mais a faixa original das repetições, as lacunas e se
+// os dias foram distribuídos por convenção. O editor do profissional
+// continua com INSTRUCOES/ESQUEMA_DO_EDITOR, sem estes campos.
+const ESQUEMA_DO_ALUNO = (() => {
+  const esquema = structuredClone(ESQUEMA) as unknown as {
+    required: string[];
+    properties: Record<string, unknown> & {
+      dias: { items: { properties: { exercicios: { items: { required: string[]; properties: Record<string, unknown> } } } } };
+    };
+  };
+  const item = esquema.properties.dias.items.properties.exercicios.items;
+  item.properties.repeticoes_faixa = { type: ["string", "null"] };
+  item.required = [...item.required, "repeticoes_faixa"];
+  esquema.properties.lacunas = { type: "array", items: { type: "string" } };
+  esquema.properties.dias_estimados = { type: "boolean" };
+  esquema.required = [...esquema.required, "lacunas", "dias_estimados"];
+  return esquema;
+})();
+
+const COMPLEMENTO_DO_ALUNO = `
+Campos adicionais:
+- repeticoes_faixa: quando o treino informa uma faixa de repetições ("8 a 12"), copie a faixa como está escrita; senão null.
+- dias_estimados: true se o treino não indicava os dias da semana e você os distribuiu pela convenção acima; senão false.
+- lacunas: frases curtas sobre o que não foi possível ler ou não estava informado (ex.: "Cargas não informadas no treino B"). Lista vazia se não houver.`;
+
+// O contexto só muda quem enviou; as regras de leitura e de estimativa são
+// as mesmas nos dois módulos.
+function instrucoesDoAluno(contexto: string | null) {
+  const base =
+    contexto === "treino"
+      ? INSTRUCOES.replace(
+          "Você organiza o treino de musculação que um paciente de nutrição recebeu do educador físico.",
+          "Você organiza o treino de musculação que um aluno do acompanhamento de treino enviou (recebido de um educador físico ou de outra fonte)."
+        )
+      : INSTRUCOES;
+  return `${base}\n${COMPLEMENTO_DO_ALUNO}`;
+}
+
+// Grava o resultado só se esta ainda for a última tentativa de leitura: a
+// resposta atrasada de uma tentativa antiga não sobrescreve a nova.
+async function atualizar(id: string, tentativa: number, campos: Record<string, unknown>) {
   const nomes = Object.keys(campos);
 
-  await obterPool().query(
+  const resultado = await obterPool().query(
     `update public.treinos
-        set ${nomes.map((nome, indice) => `${nome} = $${indice + 2}`).join(", ")}
-      where id = $1`,
-    [id, ...nomes.map((nome) => campos[nome])]
+        set ${nomes.map((nome, indice) => `${nome} = $${indice + 3}`).join(", ")}
+      where id = $1 and tentativa = $2`,
+    [id, tentativa, ...nomes.map((nome) => campos[nome])]
   );
+  return (resultado.rowCount ?? 0) > 0;
 }
+
+// Leitura em andamento há mais que isso é considerada interrompida (servidor
+// reiniciado no meio): pode ser refeita.
+export const LEITURA_INTERROMPIDA_MINUTOS = 10;
 
 async function textoDaPlanilha(conteudo: Buffer) {
   const planilha = new ExcelJS.Workbook();
@@ -180,72 +225,147 @@ export async function conteudoDoArquivo(conteudo: Buffer, tipo: string, nome: st
   return { type: "input_text", text: `Treino:\n${texto.slice(0, 60_000)}` } as const;
 }
 
-async function pesoDoPaciente(pacienteId: string) {
-  const resultado = await obterPool().query<{ peso: string | null }>(
-    `select coalesce(
-        (select r.weight from public.patient_reports r
-          where r.patient_id = p.id and r.weight is not null
-          order by r.created_at desc limit 1),
-        p.initial_weight) as peso
+export type PesoUsado = { valor: number; origem: string; data: string | null };
+
+// Peso registrado do aluno para a estimativa de kcal (nunca inferido de
+// fotos). Paciente da Nutrição: a regra de antes (último relatório semanal,
+// depois o peso inicial do cadastro); só na falta dos dois, a avaliação
+// física. Aluno próprio de educador (só Treino): a avaliação física
+// finalizada mais recente, depois o peso do cadastro.
+export async function pesoDoAluno(pacienteId: string): Promise<PesoUsado | null> {
+  const resultado = await obterPool().query<{
+    so_treino: boolean;
+    relatorio: string | null;
+    relatorio_data: string | null;
+    avaliacao: string | null;
+    avaliacao_data: string | null;
+    cadastro: string | null;
+  }>(
+    `select p.educador_dono_id is not null as so_treino,
+            r.weight::text as relatorio, to_char(r.criado, 'YYYY-MM-DD') as relatorio_data,
+            a.peso as avaliacao, to_char(a.data, 'YYYY-MM-DD') as avaliacao_data,
+            p.initial_weight::text as cadastro
        from public.patients p
+       left join lateral (
+         select weight, (created_at at time zone 'America/Sao_Paulo')::date as criado from public.patient_reports
+          where patient_id = p.id and weight is not null order by created_at desc limit 1
+       ) r on true
+       left join lateral (
+         select documento->>'peso' as peso, data from public.avaliacoes_fisicas
+          where patient_id = p.id and status = 'finalizada' and nullif(documento->>'peso', '') is not null
+          order by data desc, finalizada_em desc limit 1
+       ) a on true
       where p.id = $1`,
     [pacienteId]
   );
+  const linha = resultado.rows[0];
+  if (!linha) return null;
 
-  const peso = Number(resultado.rows[0]?.peso);
-  return Number.isFinite(peso) && peso > 0 ? peso : null;
+  const valido = (v: string | null) => {
+    const n = Number(v);
+    return v !== null && Number.isFinite(n) && n > 0 && n < 500 ? n : null;
+  };
+  const candidatos: (PesoUsado | null)[] = [];
+  const relatorio = valido(linha.relatorio);
+  const avaliacao = valido(linha.avaliacao);
+  const cadastro = valido(linha.cadastro);
+  const doRelatorio = relatorio ? { valor: relatorio, origem: "Relatório semanal", data: linha.relatorio_data } : null;
+  const daAvaliacao = avaliacao ? { valor: avaliacao, origem: "Avaliação física", data: linha.avaliacao_data } : null;
+  const doCadastro = cadastro ? { valor: cadastro, origem: "Cadastro", data: null } : null;
+  if (linha.so_treino) candidatos.push(daAvaliacao, doCadastro);
+  else candidatos.push(doRelatorio, doCadastro, daAvaliacao);
+  return candidatos.find(Boolean) ?? null;
+}
+
+// Leitura simulada (IA_SIMULADA=1, fora de produção): resultado fixo para os
+// testes. "FALHAR-IA" no texto simula falha; "DEMORAR-IA" segura 3 s.
+async function leituraSimulada(treino: { texto_enviado: string | null }) {
+  const texto = treino.texto_enviado ?? "";
+  if (texto.includes("DEMORAR-IA")) await new Promise((r) => setTimeout(r, 3000));
+  if (texto.includes("FALHAR-IA")) throw new Error("Leitura simulada com falha.");
+  return {
+    comentario: "Leitura simulada (testes): treino dividido em A e B.",
+    dias_estimados: true,
+    lacunas: ["Carga não informada na remada baixa."],
+    dias: [
+      {
+        dia: "seg",
+        titulo: "Treino A - Peito",
+        kcal_estimadas: 320,
+        exercicios: [
+          { nome: "Supino reto", grupo: "Peito", series: 3, repeticoes: 10, repeticoes_faixa: null, descanso_segundos: 60, carga_kg: 20, observacao: null },
+          { nome: "Crucifixo", grupo: "Peito", series: 3, repeticoes: 10, repeticoes_faixa: "8 a 12", descanso_segundos: 60, carga_kg: 10, observacao: null },
+        ],
+      },
+      {
+        dia: "qui",
+        titulo: "Treino B - Costas",
+        kcal_estimadas: null,
+        exercicios: [
+          { nome: "Remada baixa", grupo: "Costas", series: 4, repeticoes: 12, repeticoes_faixa: null, descanso_segundos: 90, carga_kg: null, observacao: null },
+        ],
+      },
+    ],
+  };
 }
 
 export async function analisarTreino(id: string) {
-  const resultado = await obterPool().query<{
+  // Reserva a leitura: uma por vez por envio (clique duplo ou nova tentativa
+  // concorrente não duplicam). Leitura interrompida há mais de 10 minutos
+  // pode ser refeita.
+  const reserva = await obterPool().query<{
+    tentativa: number;
     patient_id: string;
     file_name: string | null;
     storage_path: string | null;
     texto_enviado: string | null;
+    contexto_envio: string | null;
   }>(
-    "select patient_id, file_name, storage_path, texto_enviado from public.treinos where id = $1",
-    [id]
+    `update public.treinos
+        set status = 'processando', erro = null, tentativa = tentativa + 1, processando_desde = now()
+      where id = $1
+        and (status <> 'processando' or processando_desde is null
+             or processando_desde < now() - make_interval(mins => $2))
+      returning tentativa, patient_id, file_name, storage_path, texto_enviado, contexto_envio`,
+    [id, LEITURA_INTERROMPIDA_MINUTOS]
   );
 
-  const treino = resultado.rows[0];
+  const treino = reserva.rows[0];
 
   if (!treino) {
     return;
   }
 
-  await atualizar(id, { status: "processando", erro: null });
+  const { tentativa } = treino;
 
   try {
-    if (!process.env.OPENAI_API_KEY) {
-      throw new Error("A chave da OpenAI não está configurada no servidor.");
+    const peso = await pesoDoAluno(treino.patient_id);
+    const quem = treino.contexto_envio === "treino" ? "aluno" : "paciente";
+    const pedido = `${instrucoesDoAluno(treino.contexto_envio)}\n\nPeso do ${quem}: ${peso ? `${peso.valor} kg` : "não informado"}.`;
+
+    let dados: Record<string, unknown>;
+    if (iaSimulada()) {
+      await registrarEntradaSimulada("treino", pedido);
+      dados = await leituraSimulada(treino);
+      await registrarUsoDaIa({ recurso: "treino", modelo: "simulada", pacienteId: treino.patient_id });
+    } else {
+      const conteudo = await conteudoDoTreino(treino);
+      try {
+        const resposta = await clienteDaIa().responses.create({
+          model: MODELO_DO_TREINO,
+          input: [{ role: "user", content: [{ type: "input_text", text: pedido }, conteudo] }],
+          text: {
+            format: { type: "json_schema", name: "treino", strict: true, schema: ESQUEMA_DO_ALUNO as unknown as Record<string, unknown> },
+          },
+        });
+        void registrarUsoDaIa({ recurso: "treino", modelo: MODELO_DO_TREINO, uso: resposta.usage, pacienteId: treino.patient_id });
+        dados = JSON.parse(resposta.output_text);
+      } catch (erro) {
+        void registrarUsoDaIa({ recurso: "treino", modelo: MODELO_DO_TREINO, sucesso: false, pacienteId: treino.patient_id });
+        throw erro;
+      }
     }
 
-    const conteudo = await conteudoDoTreino(treino);
-    const peso = await pesoDoPaciente(treino.patient_id);
-
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
-    const resposta = await openai.responses.create({
-      model: "gpt-5.4-mini",
-      input: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "input_text",
-              text: `${INSTRUCOES}\n\nPeso do paciente: ${peso ? `${peso} kg` : "não informado"}.`,
-            },
-            conteudo,
-          ],
-        },
-      ],
-      text: {
-        format: { type: "json_schema", name: "treino", strict: true, schema: ESQUEMA },
-      },
-    });
-
-    void registrarUsoDaIa({ recurso: "treino", modelo: "gpt-5.4-mini", uso: resposta.usage, pacienteId: treino.patient_id });
-    const dados = JSON.parse(resposta.output_text);
     const plano = { dias: dados.dias };
 
     if (!planoValido(plano) || plano.dias.length === 0) {
@@ -258,21 +378,33 @@ export async function analisarTreino(id: string) {
       .filter((dia, indice) => plano.dias.findIndex((outro) => outro.dia === dia.dia) === indice)
       .sort((a, b) => ordem.indexOf(a.dia) - ordem.indexOf(b.dia));
 
-    await atualizar(id, {
+    const lacunas = Array.isArray(dados.lacunas)
+      ? (dados.lacunas as unknown[]).filter((l): l is string => typeof l === "string" && l.trim() !== "").map((l) => l.trim().slice(0, 300)).slice(0, 20)
+      : [];
+
+    const gravado = await atualizar(id, tentativa, {
       status: "concluido",
       plano: JSON.stringify({ dias }),
       comentario_ia: typeof dados.comentario === "string" ? dados.comentario.trim() : null,
       analisado_em: new Date().toISOString(),
+      dias_estimados: dados.dias_estimados === true,
+      lacunas,
+      peso_usado: peso?.valor ?? null,
+      peso_origem: peso?.origem ?? null,
+      peso_data: peso?.data ?? null,
+      processando_desde: null,
     });
-    // O treino importado passa a valer como prescrição externa (o aluno
-    // registra por cima dela, sem alterá-la).
-    await publicarPrescricaoExterna(id);
+    // Treino lido vira prescrição externa só quando não há prescrição do
+    // profissional (regra em publicarPrescricaoExterna).
+    if (gravado) await publicarPrescricaoExterna(id);
   } catch (erro) {
-    console.error("Erro ao analisar treino:", id, erro);
+    // Só o identificador e a mensagem: nunca o documento.
+    console.error("Erro ao analisar treino:", id, erro instanceof Error ? erro.message : String(erro));
 
-    await atualizar(id, {
+    await atualizar(id, tentativa, {
       status: "falhou",
       erro: (erro instanceof Error ? erro.message : String(erro)).slice(0, 500),
+      processando_desde: null,
     });
   }
 }

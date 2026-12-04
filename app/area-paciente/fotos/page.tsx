@@ -18,6 +18,8 @@ export default function FotosPacientePage() {
   const perfilEscolhido = useRef<Perfil>("frente");
 
   const [pacienteId, setPacienteId] = useState<string | null>(null);
+  // Aluno próprio de educador físico (SPEC 04/12/2026): textos do Treino.
+  const [somenteTreino, setSomenteTreino] = useState(false);
   const [fotos, setFotos] = useState<FotoEvolucao[] | null>(null);
   const [enderecos, setEnderecos] = useState<Record<string, string>>({});
   const [enviando, setEnviando] = useState<Perfil | null>(null);
@@ -40,6 +42,7 @@ export default function FotosPacientePage() {
 
   useEffect(() => {
     api.auth.getUser().then(async ({ data: { user } }) => {
+      setSomenteTreino(Boolean(user?.somenteTreino));
       const { data } = await api.from("patients").select("id").eq("auth_user_id", user?.id ?? "").maybeSingle();
       setPacienteId(data?.id ?? null);
     });
@@ -67,8 +70,13 @@ export default function FotosPacientePage() {
   async function enviar(arquivo: File) {
     const perfil = perfilEscolhido.current;
 
-    if (!arquivo.type.startsWith("image/")) {
-      avisar("Escolha uma foto.", "warn");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type)) {
+      avisar("Escolha uma foto em JPG, PNG ou WEBP.", "warn");
+      return;
+    }
+
+    if (arquivo.size > 10 * 1024 * 1024) {
+      avisar("A foto deve ter no máximo 10 MB.", "warn");
       return;
     }
 
@@ -100,7 +108,7 @@ export default function FotosPacientePage() {
 
       if (!resposta.ok) throw new Error("Não foi possível registrar a foto.");
 
-      avisar("Foto salva!", "success");
+      avisar(somenteTreino ? "Foto enviada ao seu profissional." : "Foto salva!", "success");
       await carregar();
     } catch (erro) {
       console.error("Erro ao enviar foto:", erro);
@@ -128,14 +136,18 @@ export default function FotosPacientePage() {
     <main className="px-4 pb-6 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-6">
       <div className="mx-auto max-w-md">
         <CabecalhoPagina
-          titulo="Fotos"
-          descricao="Registre sua evolução de frente, de lado e de costas. Use a mesma roupa, local e iluminação."
+          titulo={somenteTreino ? "Fotos de evolução" : "Fotos"}
+          descricao={
+            somenteTreino
+              ? "Registre sua evolução de frente, de lado e de costas para o seu profissional comparar. Use a mesma roupa, local e iluminação. Pode enviar uma, duas ou as três."
+              : "Registre sua evolução de frente, de lado e de costas. Use a mesma roupa, local e iluminação."
+          }
         />
 
         <input
           ref={entrada}
           type="file"
-          accept="image/*"
+          accept="image/jpeg,image/png,image/webp"
           className="sr-only"
           onChange={(evento) => {
             const arquivo = evento.target.files?.[0];
