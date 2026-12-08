@@ -17,9 +17,58 @@
 // Função pura e determinística: a prévia e a gravação no servidor usam a
 // mesma. Nada aqui chama IA.
 
-import { copiarOpcao, type DocumentoDieta, type ItemDaDieta, type Refeicao } from "./dieta.ts";
+import { copiarOpcao, documentoVazio, novoItem, type DocumentoDieta, type ItemDaDieta, type Refeicao } from "./dieta.ts";
+import type { Recordatorio } from "./anamnese.ts";
 
 const HORARIO = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// ---------------------------------------------------------------------------
+// Recordatório como fonte da rotina (SPEC 05/12/2026, v1.1, seção 11)
+//
+// Diferente de documentoDoRecordatorio (Importar geral), esta conversão:
+// - mantém a refeição com horário válido mesmo sem alimento (só a estrutura
+//   e o horário);
+// - descarta só os placeholders (sem alimento e sem horário válido);
+// - usa os identificadores persistidos do recordatório, então converter de
+//   novo o mesmo conteúdo dá o mesmo documento (e a mesma assinatura): a
+//   prévia e a aplicação não entram em conflito artificial.
+// Os itens chegam como referência (cinza), com o texto do paciente em
+// "informado"; nada é convertido em gramas nem associado a um alimento da
+// base. Observações do recordatório não entram.
+export function rotinaDoRecordatorio(r: Recordatorio): DocumentoDieta {
+  const documento = documentoVazio("Nova dieta (recordatório)");
+  for (const ref of r.refeicoes) {
+    const itens = ref.itens.filter((i) => i.alimento.trim());
+    const horario = ref.horario && HORARIO.test(ref.horario) ? ref.horario : null;
+    if (!itens.length && !horario) continue;
+    documento.refeicoes.push({
+      id: ref.id,
+      nome: ref.nome.trim(),
+      horario,
+      observacao: null,
+      // A opção só existe na conversão: o id da refeição serve (as cópias
+      // para a dieta ganham identificadores novos).
+      opcaoReferencia: ref.id,
+      opcoes: [
+        {
+          id: ref.id,
+          itens: itens.map((i) => ({
+            ...novoItem(),
+            id: i.id,
+            referencia: true,
+            informado: [i.alimento.trim(), i.quantidade.trim()].filter(Boolean).join(" — ").slice(0, 700),
+          })),
+        },
+      ],
+    });
+  }
+  return documento;
+}
+
+// Recordatório que serve de rotina: algum alimento ou algum horário válido.
+export function recordatorioServeDeRotina(r: Recordatorio) {
+  return r.refeicoes.some((ref) => ref.itens.some((i) => i.alimento.trim()) || (ref.horario !== null && HORARIO.test(ref.horario)));
+}
 
 // ---------------------------------------------------------------------------
 // Nomes e períodos
@@ -378,7 +427,9 @@ export function pendenciasDaProposta(proposta: PropostaDaRotina) {
 export function aplicarRotina(
   origem: DocumentoDieta,
   destino: DocumentoDieta,
-  proposta: PropostaDaRotina
+  proposta: PropostaDaRotina,
+  // Fonte recordatório: o texto informado pelo paciente vai com a referência.
+  { manterInformado = false }: { manterInformado?: boolean } = {}
 ): { documento: DocumentoDieta; resumo: ResumoDaRotina; criadas: Record<string, string> } {
   const resultado = structuredClone(destino);
   const resumo: ResumoDaRotina = { horariosAtualizados: 0, refeicoesPreenchidas: 0, refeicoesCriadas: 0 };
@@ -404,7 +455,7 @@ export function aplicarRotina(
       }
       if (refeicaoSemAlimentos(alvo) && !refeicaoSemAlimentos(fonte)) {
         // Mantém id, nome e observação; troca só as opções vazias.
-        const opcoes = fonte.opcoes.map((o) => copiarOpcao(o, true));
+        const opcoes = fonte.opcoes.map((o) => copiarOpcao(o, true, manterInformado));
         const indice = Math.max(0, fonte.opcoes.findIndex((o) => o.id === fonte.opcaoReferencia));
         alvo.opcoes = opcoes;
         alvo.opcaoReferencia = opcoes[indice].id;
@@ -419,7 +470,7 @@ export function aplicarRotina(
     const proxima = proposta.linhas.slice(n + 1).find((l) => l.destinoId && posicao(l.destinoId) >= 0);
     let k = proxima ? posicao(proxima.destinoId!) : lista.length;
     if (k <= ultima) k = ultima + 1;
-    const opcoes = fonte.opcoes.map((o) => copiarOpcao(o, true));
+    const opcoes = fonte.opcoes.map((o) => copiarOpcao(o, true, manterInformado));
     const indice = Math.max(0, fonte.opcoes.findIndex((o) => o.id === fonte.opcaoReferencia));
     const nova: Refeicao = {
       id: globalThis.crypto.randomUUID(),

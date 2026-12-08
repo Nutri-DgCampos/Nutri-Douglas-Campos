@@ -52,8 +52,13 @@ function lerAjustes(valor: unknown): AjustesDaRotina | null {
   return ajustes;
 }
 
+// Fonte da rotina: dieta anterior ("rotina") ou recordatório do paciente
+// (v1.1). O registro guarda o tipo certo: um recordatório nunca é registrado
+// como dieta anterior.
+type FonteDaRotina = { tipo: "rotina" | "recordatorio"; id: string };
+
 type RegistroDaRotina = {
-  tipo: "rotina";
+  tipo: "rotina" | "recordatorio";
   id: string;
   em: string;
   aplicacao: "aplicar_rotina";
@@ -68,18 +73,19 @@ type RegistroDaRotina = {
 export async function aplicarRotinaNaDieta({
   id,
   modo,
-  origemId,
+  origem,
   fonte,
   dados,
   usuarioId,
 }: {
   id: string;
   modo: "previa_rotina" | "aplicar_rotina";
-  origemId: string;
+  origem: FonteDaRotina;
   fonte: DocumentoDieta;
   dados: Record<string, unknown> | null;
   usuarioId: string;
 }) {
+  const origemId = origem.id;
   const ajustes = lerAjustes(dados?.ajustes);
   if (!ajustes) return recusar("Correspondências inválidas.", 400);
   const assinatura = assinaturaDaOrigem(fonte);
@@ -161,7 +167,9 @@ export async function aplicarRotinaNaDieta({
       return recusar("Escolha o destino das refeições marcadas na prévia antes de aplicar.", 400);
     }
 
-    const { documento, resumo, criadas } = aplicarRotina(fonte, validacao.documento, proposta);
+    const { documento, resumo, criadas } = aplicarRotina(fonte, validacao.documento, proposta, {
+      manterInformado: origem.tipo === "recordatorio",
+    });
     const conferido = validarDocumento(documento);
     if ("erro" in conferido) {
       await cliente.query("rollback");
@@ -169,7 +177,7 @@ export async function aplicarRotinaNaDieta({
     }
 
     const registro: RegistroDaRotina = {
-      tipo: "rotina",
+      tipo: origem.tipo,
       id: origemId,
       em: new Date().toISOString(),
       aplicacao: "aplicar_rotina",
@@ -196,7 +204,7 @@ export async function aplicarRotinaNaDieta({
       cliente,
       { pacienteId: atual.patient_id, tabela: "dietas", registroId: id, usuarioId },
       "criacao",
-      { importacao: { tipo: "rotina", id: origemId, aplicacao: "aplicar_rotina", em: registro.em, resumo } }
+      { importacao: { tipo: origem.tipo, id: origemId, aplicacao: "aplicar_rotina", em: registro.em, resumo } }
     );
 
     await cliente.query("commit");

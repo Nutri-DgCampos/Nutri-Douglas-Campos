@@ -275,7 +275,7 @@ export default function EditorDaDieta({
 
   // Importar (dieta, outro paciente, modelo) ou importar rotina. Grava antes
   // o que estiver pendente; o servidor confere a revisão.
-  async function importar(origem: OrigemDaImportacao, aplicacao: "substituir" | "nova") {
+  async function importar(origem: OrigemDaImportacao, aplicacao: "substituir" | "nova", extras?: { rotina: true; chave: string }) {
     if (!(await gravar(false))) {
       avisar("Não foi possível gravar as últimas alterações. Tente de novo.", "error");
       return false;
@@ -283,18 +283,26 @@ export default function EditorDaDieta({
     const resposta = await fetch(`/api/nutricao/dietas/${dietaId}/importar`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ origem, modo: aplicacao, revisao: revisaoRef.current }),
+      body: JSON.stringify({ origem, modo: aplicacao, revisao: revisaoRef.current, ...extras }),
     });
     const resultado = await resposta.json().catch(() => null);
     if (!resposta.ok) {
       avisar(resultado?.erro ?? "Não foi possível importar.", "error");
       return false;
     }
+    const comoRotina = origem.tipo === "rotina" || extras?.rotina === true;
     if (aplicacao === "nova") {
-      avisar(origem.tipo === "rotina" ? "Nova dieta criada com a rotina anterior." : "Nova dieta criada com o conteúdo importado.", "success");
+      avisar(
+        origem.tipo === "rotina"
+          ? "Nova dieta criada com a rotina anterior."
+          : comoRotina
+            ? "Nova dieta criada com a rotina do recordatório."
+            : "Nova dieta criada com o conteúdo importado.",
+        "success"
+      );
       onAbrirDieta(resultado.id);
     } else {
-      avisar(origem.tipo === "rotina" ? "Rotina importada: confirme os alimentos em cinza." : "Conteúdo importado.", "success");
+      avisar(comoRotina ? "Rotina importada: confirme os alimentos em cinza." : "Conteúdo importado.", "success");
       await carregar();
       onAlterada();
     }

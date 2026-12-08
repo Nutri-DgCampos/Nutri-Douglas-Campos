@@ -628,21 +628,24 @@ export function alimentosDoDocumento(documento: DocumentoDieta) {
 //
 // Toda cópia ganha identificadores novos: nada fica ligado à origem.
 
-// O texto do recordatório ("informado") é do paciente: nunca vai junto.
-function copiarItem(item: ItemDaDieta, comoReferencia: boolean): ItemDaDieta {
+// O texto do recordatório ("informado") é do paciente: não vai junto, salvo
+// na rotina vinda do próprio recordatório (o texto é a referência em cinza
+// que o nutricionista revisa, SPEC 05/12/2026 v1.1).
+function copiarItem(item: ItemDaDieta, comoReferencia: boolean, manterInformado = false): ItemDaDieta {
   // O selo "IA" também não vai: a cópia é conteúdo já revisado.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { informado, ia, ...resto } = structuredClone(item);
   return {
     ...resto,
+    ...(manterInformado && informado ? { informado } : {}),
     id: novoId(),
     referencia: comoReferencia || Boolean(item.referencia),
     substituicoes: item.substituicoes.map((s) => ({ ...structuredClone(s), id: novoId() })),
   };
 }
 
-export function copiarOpcao(opcao: Opcao, comoReferencia = false): Opcao {
-  return { id: novoId(), itens: opcao.itens.map((item) => copiarItem(item, comoReferencia)) };
+export function copiarOpcao(opcao: Opcao, comoReferencia = false, manterInformado = false): Opcao {
+  return { id: novoId(), itens: opcao.itens.map((item) => copiarItem(item, comoReferencia, manterInformado)) };
 }
 
 export function copiarRefeicao(refeicao: Refeicao, comoReferencia = false): Refeicao {

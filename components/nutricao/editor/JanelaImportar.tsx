@@ -8,7 +8,7 @@ import { RadioButton } from "primereact/radiobutton";
 import { Tag } from "primereact/tag";
 import { SITUACOES_DO_FORMULARIO, type Recordatorio, type SituacaoDoFormulario } from "@/lib/nutricao/anamnese";
 import { formatarData } from "@/lib/nutricao/paciente";
-import { pendenciasDaProposta, type AjustesDaRotina, type PropostaDaRotina, type ResumoDaRotina } from "@/lib/nutricao/rotina";
+import { pendenciasDaProposta, recordatorioServeDeRotina, type AjustesDaRotina, type PropostaDaRotina, type ResumoDaRotina } from "@/lib/nutricao/rotina";
 import PreviaDaRotina, { type DestinoDaPrevia } from "./PreviaDaRotina";
 
 type Previa = { proposta: PropostaDaRotina; revisao: number; assinatura: string; destinos: DestinoDaPrevia[] };
@@ -18,7 +18,15 @@ type AplicacaoDaRotina = "aplicar" | "nova" | "substituir";
 
 export type OrigemDaImportacao = { tipo: "dieta" | "rotina" | "modelo" | "recordatorio"; id: string };
 
-type RecordatorioDeOrigem = { id: string; consulta_data: string; situacao: SituacaoDoFormulario; arquivado_em: string | null; conteudo: Recordatorio };
+type RecordatorioDeOrigem = {
+  id: string;
+  consulta_data: string;
+  situacao: SituacaoDoFormulario;
+  arquivado_em: string | null;
+  respondido_em?: string | null;
+  atualizado_em?: string | null;
+  conteudo: Recordatorio;
+};
 
 type DietaDeOrigem = {
   id: string;
@@ -98,7 +106,7 @@ export default function JanelaImportar({
   pacienteId: string;
   temConteudo: boolean;
   onFechar: () => void;
-  onImportar: (origem: OrigemDaImportacao, aplicacao: "substituir" | "nova") => Promise<boolean>;
+  onImportar: (origem: OrigemDaImportacao, aplicacao: "substituir" | "nova", extras?: { rotina: true; chave: string }) => Promise<boolean>;
   // Grava o que estiver pendente no editor (false se não conseguiu).
   onPreparar: () => Promise<boolean>;
   onRotinaAplicada: (resumo: ResumoDaRotina) => Promise<void>;
@@ -124,10 +132,47 @@ export default function JanelaImportar({
   const [erroPrevia, setErroPrevia] = useState<string | null>(null);
   const chaveRef = useRef<string>("");
   const pedidoRef = useRef(0);
+  // Fonte da rotina (v1.1): dieta anterior ou recordatório do paciente.
+  const [fonteRotina, setFonteRotina] = useState<"dieta" | "recordatorio">("dieta");
+  const [recordatoriosRotina, setRecordatoriosRotina] = useState<RecordatorioDeOrigem[] | "carregando" | "erro" | null>(null);
+  // Uma chave por aplicação e origem enquanto a janela está aberta.
+  const chavesDoPedido = useRef<Record<string, string>>({});
+
+  function carregarRecordatoriosDaRotina() {
+    setRecordatoriosRotina("carregando");
+    fetch(`/api/nutricao/pacientes/${pacienteId}/formularios`, { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw new Error();
+        return r.json();
+      })
+      .then((dados) => {
+        // Só os que servem de rotina: algum alimento ou horário válido
+        // (placeholders não geram importação vazia).
+        const lista = ((dados.recordatorios ?? []) as RecordatorioDeOrigem[]).filter((r) => r.conteudo && recordatorioServeDeRotina(r.conteudo));
+        setRecordatoriosRotina(lista);
+      })
+      // Falha na consulta não é "sem recordatório".
+      .catch(() => setRecordatoriosRotina("erro"));
+  }
+
+  // Trocar a fonte limpa a escolha, os ajustes e a prévia; a resposta
+  // atrasada da fonte anterior é descartada (pedidoRef).
+  function mudarFonteRotina(fonte: "dieta" | "recordatorio") {
+    if (fonte === fonteRotina) return;
+    pedidoRef.current += 1;
+    setFonteRotina(fonte);
+    setEscolhida(null);
+    setAjustes({});
+    setPrevia(null);
+    setErroPrevia(null);
+    setCarregandoPrevia(false);
+    setConfirmando(false);
+    if (fonte === "recordatorio" && (recordatoriosRotina === null || recordatoriosRotina === "erro")) carregarRecordatoriosDaRotina();
+  }
 
   // Prévia calculada no servidor sobre o rascunho gravado (grava antes o que
   // estiver pendente). Cada prévia nova ganha outra chave de aplicação.
-  async function carregarPrevia(dietaDeOrigem: string, comAjustes: AjustesDaRotina, gravarAntes: boolean) {
+  async function carregarPrevia(origemDaRotina: OrigemDaImportacao, comAjustes: AjustesDaRotina, gravarAntes: boolean) {
     const pedido = ++pedidoRef.current;
     setCarregandoPrevia(true);
     setErroPrevia(null);
@@ -139,7 +184,7 @@ export default function JanelaImportar({
       const resposta = await fetch(`/api/nutricao/dietas/${dietaId}/importar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origem: { tipo: "rotina", id: dietaDeOrigem }, modo: "previa_rotina", ajustes: comAjustes }),
+        body: JSON.stringify({ origem: origemDaRotina, modo: "previa_rotina", ajustes: comAjustes }),
       });
       const dados = await resposta.json().catch(() => null);
       if (pedido !== pedidoRef.current) return;
@@ -157,17 +202,18 @@ export default function JanelaImportar({
     }
   }
 
-  function escolherRotina(id: string) {
-    setEscolhida({ tipo: "rotina", id });
+  function escolherRotina(origemDaRotina: OrigemDaImportacao) {
+    setEscolhida(origemDaRotina);
     setAjustes({});
     setPrevia(null);
-    if (aplicacaoRotina === "aplicar") void carregarPrevia(id, {}, true);
+    setErroPrevia(null);
+    if (aplicacaoRotina === "aplicar") void carregarPrevia(origemDaRotina, {}, true);
   }
 
   function mudarAplicacaoRotina(valor: AplicacaoDaRotina) {
     setAplicacaoRotina(valor);
     setConfirmando(false);
-    if (valor === "aplicar" && escolhida && !previa) void carregarPrevia(escolhida.id, ajustes, true);
+    if (valor === "aplicar" && escolhida && !previa) void carregarPrevia(escolhida, ajustes, true);
   }
 
   function ajustar(origemId: string, destino: string) {
@@ -178,7 +224,7 @@ export default function JanelaImportar({
     );
     novos[origemId] = destino;
     setAjustes(novos);
-    void carregarPrevia(escolhida.id, novos, false);
+    void carregarPrevia(escolhida, novos, false);
   }
 
   async function aplicarRotina() {
@@ -271,13 +317,33 @@ export default function JanelaImportar({
   async function concluir(escolhaDeAplicacao: "substituir" | "nova") {
     if (!escolhida || importando) return;
     setImportando(true);
-    const ok = await onImportar(escolhida, escolhaDeAplicacao);
+    // Na janela da rotina: o recordatório vem como rotina (com as refeições
+    // só com horário) e o pedido leva uma chave, para o clique repetido não
+    // criar outra aba nem substituir duas vezes.
+    const marca = `${escolhaDeAplicacao}:${escolhida.tipo}:${escolhida.id}`;
+    chavesDoPedido.current[marca] ??= crypto.randomUUID();
+    const ok = await onImportar(
+      escolhida,
+      escolhaDeAplicacao,
+      modo === "rotina" ? { rotina: true, chave: chavesDoPedido.current[marca] } : undefined
+    );
     setImportando(false);
     if (ok) onFechar();
   }
 
   const titulo = modo === "rotina" ? "Importar rotina do paciente" : "Importar dieta";
   const tipoDieta = modo === "rotina" ? "rotina" : "dieta";
+  // Textos neutros: o recordatório não é chamado de "dieta anterior".
+  const nomeDaFonte = fonteRotina === "recordatorio" ? "rotina do recordatório" : "rotina anterior";
+  const descricaoDaEscolhida = (() => {
+    if (!escolhida) return "";
+    if (escolhida.tipo === "recordatorio") {
+      const r = Array.isArray(recordatoriosRotina) ? recordatoriosRotina.find((x) => x.id === escolhida.id) : undefined;
+      return `Recordatório do paciente${r ? ` · consulta de ${formatarData(r.consulta_data)}` : ""}`;
+    }
+    const d = doPaciente?.find((x) => x.id === escolhida.id);
+    return `Dieta anterior do paciente${d ? ` · ${d.titulo?.trim() || "sem título"}, consulta de ${formatarData(d.consulta_data)}` : ""}`;
+  })();
 
   return (
     <Dialog
@@ -292,7 +358,7 @@ export default function JanelaImportar({
             {aplicacaoRotina === "aplicar" ? (
               <>
                 {escolhida && !previa && !carregandoPrevia ? (
-                  <Button type="button" label="Atualizar prévia" icon="pi pi-refresh" outlined onClick={() => void carregarPrevia(escolhida.id, ajustes, true)} />
+                  <Button type="button" label="Atualizar prévia" icon="pi pi-refresh" outlined onClick={() => void carregarPrevia(escolhida, ajustes, true)} />
                 ) : null}
                 <Button
                   type="button"
@@ -334,15 +400,76 @@ export default function JanelaImportar({
       {modo === "rotina" ? (
         <div>
           <p className="mb-3 text-sm text-gray-600">
-            Escolha uma dieta anterior do paciente. Os alimentos trazidos chegam em cinza: ficam fora dos totais, do PDF e da área do
-            paciente até você confirmar cada um. Observações e hidratação da dieta anterior não são trazidas.
+            Escolha uma dieta anterior ou um recordatório do paciente para usar como rotina. Os alimentos já inseridos serão preservados
+            na aplicação principal. Os alimentos trazidos chegam em cinza e precisam ser revisados antes de entrar nos cálculos, no PDF e
+            na área do paciente.
           </p>
-          <ListaDeDietas
-            dietas={doPaciente}
-            escolhida={escolhida?.id ?? null}
-            onEscolher={escolherRotina}
-            vazio="Este paciente não tem outra dieta para usar como rotina."
-          />
+
+          <div role="radiogroup" aria-label="Fonte da rotina" className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["dieta", "Dieta anterior do paciente", "pi-book"],
+                ["recordatorio", "Recordatório do paciente", "pi-list"],
+              ] as const
+            ).map(([valor, rotulo, icone]) => (
+              <button
+                key={valor}
+                type="button"
+                role="radio"
+                aria-checked={fonteRotina === valor}
+                onClick={() => mudarFonteRotina(valor)}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${fonteRotina === valor ? "border-primary-400 bg-primary-50 font-semibold text-primary-900" : "border-gray-200 text-gray-700"}`}
+              >
+                <i className={`pi ${icone}`} aria-hidden />
+                {rotulo}
+              </button>
+            ))}
+          </div>
+
+          {fonteRotina === "dieta" ? (
+            <ListaDeDietas
+              dietas={doPaciente}
+              escolhida={escolhida?.id ?? null}
+              onEscolher={(id) => escolherRotina({ tipo: "rotina", id })}
+              vazio="Este paciente não tem outra dieta para usar como rotina. Você pode usar o recordatório do paciente."
+            />
+          ) : recordatoriosRotina === null || recordatoriosRotina === "carregando" ? (
+            <p className="text-sm text-gray-500">Carregando…</p>
+          ) : recordatoriosRotina === "erro" ? (
+            <p role="alert" className="text-sm text-red-800">
+              Não foi possível carregar os recordatórios.{" "}
+              <button type="button" className="underline" onClick={carregarRecordatoriosDaRotina}>
+                Tentar de novo
+              </button>
+            </p>
+          ) : recordatoriosRotina.length === 0 ? (
+            <p className="text-sm text-gray-500">Este paciente não tem recordatório com alimentos ou horários informados.</p>
+          ) : (
+            <ul className="max-h-72 space-y-1 overflow-y-auto" aria-label="Recordatórios do paciente">
+              {recordatoriosRotina.map((r, n) => {
+                const alimentos = r.conteudo.refeicoes.reduce((t, ref) => t + ref.itens.filter((i) => i.alimento.trim()).length, 0);
+                const quando = r.respondido_em ?? r.atualizado_em;
+                return (
+                  <li key={r.id}>
+                    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${escolhida?.id === r.id ? "border-primary-400 bg-primary-50" : "border-gray-200"}`}>
+                      <RadioButton checked={escolhida?.id === r.id} onChange={() => escolherRotina({ tipo: "recordatorio", id: r.id })} />
+                      <span className="min-w-0 text-sm">
+                        <span className="block font-semibold text-gray-900">
+                          Recordatório da consulta de {formatarData(r.consulta_data)}
+                          {n === 0 ? <Tag value="Mais recente" severity="info" className="selo-status ml-2" /> : null}
+                        </span>
+                        <span className="block text-gray-600">
+                          {SITUACOES_DO_FORMULARIO[r.situacao].rotulo}
+                          {quando ? ` · ${r.respondido_em ? "respondido" : "atualizado"} em ${formatarData(quando.slice(0, 10))}` : ""} ·{" "}
+                          {r.conteudo.refeicoes.length} refeição(ões) · {alimentos} alimento(s){r.arquivado_em ? " · arquivado" : ""}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <fieldset className="mt-4 space-y-2">
             <legend className="sr-only">Como aplicar a rotina</legend>
@@ -359,7 +486,7 @@ export default function JanelaImportar({
             <label className="flex items-start gap-2">
               <RadioButton inputId="rotina-nova" checked={aplicacaoRotina === "nova"} onChange={() => mudarAplicacaoRotina("nova")} />
               <span>
-                Criar outra dieta com a rotina anterior
+                Criar outra dieta com a {nomeDaFonte}
                 <span className="block text-xs text-gray-600">Abre em outra aba; a dieta aberta fica como está.</span>
               </span>
             </label>
@@ -367,7 +494,7 @@ export default function JanelaImportar({
               <label className="flex items-start gap-2">
                 <RadioButton inputId="rotina-substituir" checked={aplicacaoRotina === "substituir"} onChange={() => mudarAplicacaoRotina("substituir")} />
                 <span>
-                  Substituir todo o conteúdo pela rotina anterior
+                  Substituir todo o conteúdo pela {nomeDaFonte}
                   <span className="block text-xs text-gray-600">Refeições e alimentos atuais são trocados.</span>
                 </span>
               </label>
@@ -377,6 +504,9 @@ export default function JanelaImportar({
           {aplicacaoRotina === "aplicar" && escolhida ? (
             <section className="mt-4" aria-label="Prévia">
               <h3 className="mb-2 text-sm font-semibold text-gray-900">Prévia</h3>
+              <p className="mb-2 text-xs text-gray-600" data-fonte={escolhida.tipo}>
+                Fonte: {descricaoDaEscolhida}
+              </p>
               {erroPrevia ? (
                 <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-sm text-red-800">
                   {erroPrevia}
@@ -400,7 +530,7 @@ export default function JanelaImportar({
 
           {aplicacaoRotina === "substituir" && confirmando ? (
             <p role="alert" className="mt-4 rounded-md bg-red-50 p-2 text-sm text-red-800">
-              Todas as refeições e alimentos da dieta aberta serão trocados pela rotina anterior. Pode voltar à última versão salva, se
+              Todas as refeições e alimentos da dieta aberta serão trocados pela {nomeDaFonte}. Pode voltar à última versão salva, se
               houver. Confirme em “Substituir todo o conteúdo”.
             </p>
           ) : null}

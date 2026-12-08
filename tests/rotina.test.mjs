@@ -8,7 +8,9 @@ import {
   normalizarNome,
   pendenciasDaProposta,
   proporRotina,
+  recordatorioServeDeRotina,
   refeicaoSemAlimentos,
+  rotinaDoRecordatorio,
   textoDoResumo,
 } from "../lib/nutricao/rotina.ts";
 
@@ -264,6 +266,94 @@ test("aceite 11: aplicar de novo sobre o resultado não duplica nada", () => {
   const segunda = aplicar(origem, primeira.documento);
   assert.deepEqual(segunda.resumo, { horariosAtualizados: 0, refeicoesPreenchidas: 0, refeicoesCriadas: 0 });
   assert.deepEqual(segunda.documento, primeira.documento);
+});
+
+// ---------------------------------------------------------------------------
+// v1.1: recordatório como fonte da rotina
+
+const recRef = (nome, horario, itens) => ({
+  id: crypto.randomUUID(),
+  nome,
+  horario,
+  observacao: "comentário do paciente",
+  itens: itens.map(([alimento, quantidade]) => ({ id: crypto.randomUUID(), alimento, quantidade })),
+});
+
+function recordatorio() {
+  return {
+    observacoes: "observação geral do paciente",
+    refeicoes: [
+      recRef("Café da manhã", "07:30", [["Pão com manteiga", "2 unidades"]]),
+      recRef("Lanche da manhã", "09:30", [["Banana", "1"]]),
+      recRef("Segundo lanche", "11:00", [["Iogurte", ""]]),
+      recRef("Almoço", "12:30", [["Arroz, feijão e carne", "1 prato"]]),
+      recRef("Ceia", "22:00", []), // só horário: entra como estrutura
+      recRef("", null, [["", ""]]), // placeholder: não entra
+    ],
+  };
+}
+
+test("v1.1: conversão estável, com horário sem alimento e sem placeholders", () => {
+  const r = recordatorio();
+  const a = rotinaDoRecordatorio(r);
+  const b = rotinaDoRecordatorio(structuredClone(r));
+  assert.deepEqual(a, b);
+  assert.deepEqual(nomes(a), ["Café da manhã", "Lanche da manhã", "Segundo lanche", "Almoço", "Ceia"]);
+  assert.equal(a.refeicoes[4].opcoes[0].itens.length, 0);
+  assert.equal(a.refeicoes[0].opcoes[0].itens[0].informado, "Pão com manteiga — 2 unidades");
+  assert.equal(a.refeicoes[0].opcoes[0].itens[0].alimentoId, null);
+  assert.equal(a.refeicoes[0].opcoes[0].itens[0].quantidadeAjustada, null);
+  assert.ok(a.refeicoes.every((x) => x.observacao === null));
+  assert.equal(a.observacoes.length, 0);
+  assert.ok(recordatorioServeDeRotina(r));
+  assert.equal(recordatorioServeDeRotina({ observacoes: "", refeicoes: [recRef("", null, [["", ""]])] }), false);
+  assert.ok(recordatorioServeDeRotina({ observacoes: "", refeicoes: [recRef("Café", "07:00", [])] }));
+});
+
+test("v1.1 exemplo 11.5: recordatório sobre a dieta aberta", () => {
+  const origem = rotinaDoRecordatorio(recordatorio());
+  const destino = doc([
+    refeicao("Café da manhã", null, ["Ovos", "Aveia"]),
+    refeicao("Lanche da manhã", null, ["Fruta"]),
+    refeicao("Almoço", null, ["Frango"]),
+  ]);
+  const proposta = proporRotina(origem, destino);
+  assert.deepEqual(pendenciasDaProposta(proposta), []);
+  const { documento } = aplicarRotina(origem, destino, proposta, { manterInformado: true });
+  assert.deepEqual(nomes(documento), ["Café da manhã", "Lanche da manhã", "Segundo lanche", "Almoço", "Ceia"]);
+  const [cafe, lanche, segundo, almoco, ceia] = documento.refeicoes;
+  assert.equal(cafe.horario, "07:30");
+  assert.deepEqual(cafe.opcoes[0].itens.map((i) => i.nomeExibido), ["Ovos", "Aveia"]);
+  assert.equal(lanche.horario, "09:30");
+  assert.deepEqual(lanche.opcoes[0].itens.map((i) => i.nomeExibido), ["Fruta"]);
+  assert.equal(segundo.horario, "11:00");
+  assert.deepEqual(segundo.opcoes[0].itens.map((i) => [i.informado, i.referencia]), [["Iogurte", true]]);
+  assert.equal(almoco.horario, "12:30");
+  assert.deepEqual(almoco.opcoes[0].itens.map((i) => i.nomeExibido), ["Frango"]);
+  // Refeição só com horário: estrutura e horário, sem inventar alimento.
+  assert.equal(ceia.horario, "22:00");
+  assert.equal(ceia.opcoes[0].itens.length, 0);
+  // Referências fora dos totais; alimentos prescritos continuam.
+  const composicoes = { [ALIMENTO]: { kcal: { valor: 100, base: 100 } } };
+  assert.deepEqual(totaisDaDieta(documento, composicoes, ["kcal"]).kcal, totaisDaDieta(destino, composicoes, ["kcal"]).kcal);
+  // Sem conversão automática: o texto do paciente fica, sem alimento da base.
+  assert.ok(segundo.opcoes[0].itens.every((i) => i.alimentoId === null && i.numeroMedidas === null));
+});
+
+test("v1.1: lanche realmente vazio recebe a banana em cinza; aplicar de novo não duplica", () => {
+  const origem = rotinaDoRecordatorio(recordatorio());
+  const destino = doc([refeicao("Café da manhã", null, ["Ovos"]), refeicao("Lanche da manhã", null, [novoItem()]), refeicao("Almoço", null, ["Frango"])]);
+  const primeira = aplicarRotina(origem, destino, proporRotina(origem, destino), { manterInformado: true });
+  const lanche = primeira.documento.refeicoes[1];
+  assert.deepEqual(lanche.opcoes[0].itens.map((i) => [i.informado, i.referencia]), [["Banana — 1", true]]);
+  const segunda = aplicarRotina(origem, primeira.documento, proporRotina(origem, primeira.documento), { manterInformado: true });
+  assert.deepEqual(segunda.resumo, { horariosAtualizados: 0, refeicoesPreenchidas: 0, refeicoesCriadas: 0 });
+});
+
+test("sem manterInformado (dieta anterior), o texto do paciente não vai junto", () => {
+  const origem = rotinaDoRecordatorio(recordatorio());
+  const { documento } = aplicarRotina(origem, doc([]), proporRotina(origem, doc([])));
+  assert.ok(documento.refeicoes.flatMap((r) => r.opcoes[0].itens).every((i) => i.informado === undefined));
 });
 
 test("resumo usa os números reais", () => {

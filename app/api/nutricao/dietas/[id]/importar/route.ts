@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { documentoDoRecordatorio, recordatorioTemConteudo, validarRecordatorio } from "@/lib/nutricao/anamnese";
-import { copiarDocumento, documentoTemConteudo, validarDocumento, type DocumentoDieta } from "@/lib/nutricao/dieta";
+import { copiarDocumento, copiarOpcao, documentoTemConteudo, validarDocumento, type DocumentoDieta } from "@/lib/nutricao/dieta";
+import { recordatorioServeDeRotina, rotinaDoRecordatorio } from "@/lib/nutricao/rotina";
 import { registrarAcao } from "@/lib/servidor/auditoria";
 import { obterPool } from "@/lib/servidor/banco";
 import { UUID, buscarDieta, conteudoDeOrigem, novoDocumento } from "@/lib/servidor/dietas";
@@ -43,10 +44,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (!modo) return recusar("Informe se substitui o conteúdo ou cria uma nova dieta.", 400);
   if (origem.id === id) return recusar("Escolha outra dieta como origem.", 400);
-  // Aplicar horários e completar refeições vazias: só para a rotina.
-  if ((modo === "previa_rotina" || modo === "aplicar_rotina") && origem.tipo !== "rotina") {
-    return recusar("Esta aplicação vale só para a rotina de uma dieta anterior do paciente.", 400);
+  const modoDeRotina = modo === "previa_rotina" || modo === "aplicar_rotina";
+  // Aplicar horários e completar refeições vazias: só na janela Importar
+  // rotina, com a dieta anterior ou o recordatório do paciente (v1.1).
+  if (modoDeRotina && origem.tipo !== "rotina" && origem.tipo !== "recordatorio") {
+    return recusar("Esta aplicação vale só para a rotina de uma dieta anterior ou do recordatório do paciente.", 400);
   }
+  // Recordatório escolhido na janela Importar rotina (nas três aplicações):
+  // conversão própria da rotina (refeições com horário sem alimento entram).
+  const recordatorioComoRotina = origem.tipo === "recordatorio" && (modoDeRotina || dados?.rotina === true);
+  // Identificação do pedido (clique duplo, reenvio): opcional em "nova" e
+  // "substituir", obrigatória na aplicação da rotina.
+  const chave = typeof dados?.chave === "string" && UUID.test(dados.chave) ? dados.chave : null;
 
   const destino = await buscarDieta(id);
   if (!destino) return recusar("Dieta não encontrada.", 404);
@@ -65,8 +74,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (rec.rows[0].patient_id !== destino.patient_id) return recusar("O recordatório é de outro paciente.", 400);
     const validacao = validarRecordatorio(rec.rows[0].conteudo);
     if ("erro" in validacao) return recusar(validacao.erro, 400);
-    if (!recordatorioTemConteudo(validacao.valor)) return recusar("O recordatório não tem alimentos informados.", 400);
-    fonte = documentoDoRecordatorio(validacao.valor);
+    if (recordatorioComoRotina) {
+      if (!recordatorioServeDeRotina(validacao.valor)) return recusar("O recordatório não tem alimentos nem horários informados.", 400);
+      fonte = rotinaDoRecordatorio(validacao.valor);
+    } else {
+      if (!recordatorioTemConteudo(validacao.valor)) return recusar("O recordatório não tem alimentos informados.", 400);
+      fonte = documentoDoRecordatorio(validacao.valor);
+    }
   } else if (origem.tipo === "modelo") {
     const modelo = await pool.query<{ conteudo: unknown; situacao: string }>(
       "select conteudo, situacao from public.modelos_nutricao where id = $1 and tipo = 'dieta' and arquivado_em is null",
@@ -91,18 +105,58 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     fonte = validacao.documento;
   }
 
-  if (modo === "previa_rotina" || modo === "aplicar_rotina") {
-    return aplicarRotinaNaDieta({ id, modo, origemId: origem.id, fonte, dados, usuarioId: contexto.usuarioId });
+  if (modoDeRotina) {
+    return aplicarRotinaNaDieta({
+      id,
+      modo,
+      origem: { tipo: origem.tipo as "rotina" | "recordatorio", id: origem.id },
+      fonte,
+      dados,
+      usuarioId: contexto.usuarioId,
+    });
   }
 
-  // O recordatório já vem montado (com o texto do paciente); o resto é copiado.
-  const copia = origem.tipo === "recordatorio" ? fonte : copiarDocumento(fonte, origem.tipo === "rotina" ? "rotina" : "copia");
+  // O recordatório do Importar geral já vem montado (com o texto do
+  // paciente); o da rotina ganha identificadores novos e mantém o texto; o
+  // resto é copiado.
+  const copia =
+    origem.tipo === "recordatorio"
+      ? recordatorioComoRotina
+        ? {
+            ...fonte,
+            refeicoes: fonte.refeicoes.map((r) => {
+              const opcoes = r.opcoes.map((o) => copiarOpcao(o, true, true));
+              return { ...r, id: globalThis.crypto.randomUUID(), opcaoReferencia: opcoes[0].id, opcoes };
+            }),
+          }
+        : fonte
+      : copiarDocumento(fonte, origem.tipo === "rotina" ? "rotina" : "copia");
   const soEstrutura = origem.tipo === "rotina" || origem.tipo === "recordatorio";
-  const registroDeOrigem = { tipo: origem.tipo, id: origem.id, em: new Date().toISOString() };
+  const registroDeOrigem = {
+    tipo: origem.tipo,
+    id: origem.id,
+    em: new Date().toISOString(),
+    ...(recordatorioComoRotina ? { como_rotina: true } : {}),
+    ...(chave ? { chave } : {}),
+  };
 
   const cliente = await pool.connect();
   try {
     await cliente.query("begin");
+    // Mesmo pedido repetido (clique duplo, duas abas, reenvio): devolve o
+    // resultado já gravado, sem criar outra aba nem substituir de novo.
+    if (chave) {
+      await cliente.query("select pg_advisory_xact_lock(hashtext($1))", [chave]);
+      const anterior = await cliente.query<{ id: string; revisao: number }>(
+        `select id, revisao from public.dietas
+          where consulta_id = $1 and origens @> $2::jsonb limit 1`,
+        [destino.consulta_id, JSON.stringify([{ chave }])]
+      );
+      if (anterior.rows[0]) {
+        await cliente.query("rollback");
+        return NextResponse.json({ id: anterior.rows[0].id, revisao: anterior.rows[0].revisao, repetido: true });
+      }
+    }
 
     if (modo === "substituir") {
       const atual = await buscarDieta(id, cliente, true);
