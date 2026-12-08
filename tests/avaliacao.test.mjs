@@ -153,3 +153,26 @@ test("Perimetria: antebraço e panturrilha (opcionais) só aparecem com valor, e
   assert.deepEqual(["antebraco_direito", "antebraco_esquerdo", "panturrilha_direita", "panturrilha_esquerda"].map((k) => SETAS_PERIMETRIA[k][3]), [10, 11, 12, 13]);
   assert.equal(SETAS_PERIMETRIA.coxa_esquerda[3], 9);
 });
+
+// SPEC de dobras (05/12/2026): Petroski homens conferido em tabela publicada;
+// Guedes e Guedes indisponível até a conferência da fonte primária.
+test("Petroski homens (4 dobras): cálculo de referência feito à mão", () => {
+  // S = 60 mm (15 em cada), 30 anos:
+  // D = 1,10726863 − 0,00081201×60 + 0,00000212×3600 − 0,00041761×30 = 1,05365173
+  // %G (Siri) = (4,95 ÷ 1,05365173 − 4,50) × 100 ≈ 19,79
+  const valores = { subescapular: 15, triceps: 15, supra_iliaca: 15, panturrilha_medial: 15 };
+  const r = calcularDobras({ protocolo: "petroski", versaoSlaughter: "ts", maturacao: null, etnia: null, valores }, { ...homem, idade: 30 });
+  assert.equal(r.soma, 60);
+  assert.equal(arred(r.densidade, 8), 1.05365173);
+  assert.equal(arred(r.percentual, 2), 19.79);
+});
+
+test("Guedes e Guedes: dobras por sexo e indisponível sem a fonte conferida", () => {
+  const valores = { triceps: 8.49, supra_iliaca: 7.58, abdominal: 17.47, coxa: 20, subescapular: 12 };
+  for (const pessoa of [homem, mulher]) {
+    const r = calcularDobras({ protocolo: "guedes", versaoSlaughter: "ts", maturacao: null, etnia: null, valores }, pessoa);
+    assert.equal(r.percentual, null);
+    assert.equal(r.densidade, null);
+    assert.match(r.falta[0], /conferência da fonte/);
+  }
+});

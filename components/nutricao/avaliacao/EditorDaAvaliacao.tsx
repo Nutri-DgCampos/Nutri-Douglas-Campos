@@ -734,7 +734,16 @@ export default function EditorDaAvaliacao({
               <Dropdown
                 aria-label="Protocolo de dobras"
                 value={protocoloDobras}
-                options={Object.entries(PROTOCOLOS_DOBRAS).map(([valor, p]) => ({ label: sexo ? p.porSexo[sexo].nome : p.nome, value: valor }))}
+                options={Object.entries(PROTOCOLOS_DOBRAS).map(([valor, p]) => {
+                  // Variante sem fonte conferida: visível, mas desabilitada, com o motivo.
+                  const pendente = sexo ? p.porSexo[sexo].indisponivel : undefined;
+                  return {
+                    label: `${sexo ? p.porSexo[sexo].nome : p.nome}${pendente ? ` — ${pendente.toLowerCase()}` : ""}`,
+                    value: valor,
+                    disabled: Boolean(pendente) && protocoloDobras !== valor,
+                  };
+                })}
+                optionDisabled="disabled"
                 onChange={(e) => alterar((d) => void (d.dobras.protocolo = e.value as ProtocoloDobras))}
                 placeholder="Escolha o protocolo"
                 className="w-full"

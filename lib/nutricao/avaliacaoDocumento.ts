@@ -226,7 +226,7 @@ export function validarAvaliacao(valor: unknown): { documento: AvaliacaoDoc } | 
         };
       }),
       dobras: {
-        protocolo: umDe(dobras.protocolo, ["jp7", "jp3", "faulkner", "slaughter", "petroski"] as const, "Protocolo de dobras") as ProtocoloDobras | null,
+        protocolo: umDe(dobras.protocolo, ["jp7", "jp3", "faulkner", "slaughter", "petroski", "guedes"] as const, "Protocolo de dobras") as ProtocoloDobras | null,
         versaoSlaughter: (umDe(dobras.versaoSlaughter, ["ts", "tc"] as const, "Versão de Slaughter") ?? "ts") as VersaoSlaughter,
         maturacao: umDe(dobras.maturacao, ["pre", "pubere", "pos"] as const, "Maturação") as Maturacao | null,
         etnia: umDe(dobras.etnia, ["branca", "negra"] as const, "Etnia") as Etnia | null,

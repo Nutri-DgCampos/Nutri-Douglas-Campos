@@ -590,7 +590,7 @@ export const DOBRAS = {
 
 export type Dobra = keyof typeof DOBRAS;
 
-export type ProtocoloDobras = "jp7" | "jp3" | "faulkner" | "slaughter" | "petroski";
+export type ProtocoloDobras = "jp7" | "jp3" | "faulkner" | "slaughter" | "petroski" | "guedes";
 export type VersaoSlaughter = "ts" | "tc"; // tríceps+subescapular ou tríceps+panturrilha
 export type Maturacao = "pre" | "pubere" | "pos";
 export type Etnia = "branca" | "negra";
@@ -603,7 +603,10 @@ export type DadosDobras = {
   valores: Partial<Record<Dobra, number | null>>;
 };
 
-type InfoProtocolo = Descricao & { idade: [number, number] | null };
+// indisponivel: variante cuja fonte primária ainda não foi conferida (SPEC
+// de dobras, 05/12/2026): aparece no seletor desabilitada, com o motivo, e
+// não calcula. Só o nutricionista libera, depois de conferir a fonte.
+type InfoProtocolo = Descricao & { idade: [number, number] | null; indisponivel?: string };
 
 // Descrição por protocolo e sexo (o protocolo do outro sexo não aparece).
 export const PROTOCOLOS_DOBRAS: Record<ProtocoloDobras, { nome: string; porSexo: Record<Sexo, InfoProtocolo> }> = {
@@ -676,19 +679,48 @@ export const PROTOCOLOS_DOBRAS: Record<ProtocoloDobras, { nome: string; porSexo:
     nome: "Petroski (adultos brasileiros)",
     porSexo: {
       masculino: {
-        nome: "Petroski — homens",
+        nome: "Petroski — homens (4 dobras)",
         equacao: "D = 1,10726863 − 0,00081201 × S + 0,00000212 × S² − 0,00041761 × I (S: subescapular, tríceps, supra-ilíaca, panturrilha). %G por Siri.",
         populacao: "304 homens do sul do Brasil, 18 a 61 anos.",
-        fonte: "Petroski EL. Tese, UFSM, 1995.",
+        fonte:
+          "Petroski EL. Tese, UFSM, 1995. Coeficientes conferidos na Tabela 10 de Lopes e Pires Neto (1997), reproduzida em Rêgo, Baptista e Salem, Rev Educ Fís 2008;140:38.",
         idade: [18, 61],
       },
       feminino: {
-        nome: "Petroski — mulheres (versão com peso e estatura)",
+        nome: "Petroski — mulheres (4 dobras, com peso e estatura)",
         equacao:
           "D = 1,02902361 − 0,00067159 × S + 0,00000242 × S² − 0,00026073 × I − 0,00056009 × P + 0,00054649 × A (S: subescapular, tríceps, supra-ilíaca, panturrilha; P kg; A cm). %G por Siri.",
         populacao: "Amostra feminina da tese: 281 mulheres do sul do Brasil, 18 a 51 anos.",
         fonte: "Petroski EL. Tese, UFSM, 1995. Coeficientes conferidos em Rev Bras Cineantropom Desempenho Hum.",
         idade: [18, 51],
+      },
+    },
+  },
+  // Guedes (1985): universitários de Santa Maria (RS), três dobras por sexo,
+  // sem idade, densidade em log10 e %G por Siri. A dissertação e o artigo
+  // originais (Kinesis 1985;2:183-212) não puderam ser conferidos: a
+  // equação masculina foi encontrada em tabela publicada (Lopes e Pires
+  // Neto, 1997) e a feminina só em materiais não revisados. Fica
+  // indisponível até a conferência da fonte (docs/dobras-guedes-petroski).
+  guedes: {
+    nome: "Guedes e Guedes — 3 dobras",
+    porSexo: {
+      masculino: {
+        nome: "Guedes e Guedes — homens (3 dobras: tríceps, supra-ilíaca, abdominal)",
+        equacao: "D = 1,17136 − 0,06706 × log10(S) (S: tríceps, supra-ilíaca, abdominal). %G por Siri.",
+        populacao: "Universitários de Santa Maria (RS); 18 a 28 anos segundo Lopes e Pires Neto (1997).",
+        fonte:
+          "Guedes DP. Dissertação, UFSM, 1985; Kinesis 1985;2:183-212 (não conferidos). Coeficientes na Tabela 10 de Lopes e Pires Neto (1997), em Rev Educ Fís 2008;140:38.",
+        idade: [18, 28],
+        indisponivel: "Aguardando conferência da fonte primária",
+      },
+      feminino: {
+        nome: "Guedes e Guedes — mulheres (3 dobras: coxa, supra-ilíaca, subescapular)",
+        equacao: "D = 1,16650 − 0,07063 × log10(S) (S: coxa, supra-ilíaca, subescapular). %G por Siri.",
+        populacao: "Universitárias de Santa Maria (RS).",
+        fonte: "Guedes DP. Dissertação, UFSM, 1985; Kinesis 1985;2:183-212 (não conferidos). Coeficientes só em materiais não revisados.",
+        idade: null,
+        indisponivel: "Aguardando conferência da fonte primária",
       },
     },
   },
@@ -724,6 +756,8 @@ export function dobrasDoProtocolo(protocolo: ProtocoloDobras, sexo: Sexo, versao
       return versao === "ts" ? ["triceps", "subescapular"] : ["triceps", "panturrilha_medial"];
     case "petroski":
       return ["subescapular", "triceps", "supra_iliaca", "panturrilha_medial"];
+    case "guedes":
+      return sexo === "masculino" ? ["triceps", "supra_iliaca", "abdominal"] : ["coxa", "supra_iliaca", "subescapular"];
   }
 }
 
@@ -748,6 +782,9 @@ export function calcularDobras(dados: DadosDobras, p: Pessoa): ResultadoDobras {
   const vazio = (falta: string[]): ResultadoDobras => ({ soma: null, densidade: null, percentual: null, falta, avisos: [] });
   if (!dados.protocolo) return vazio(["protocolo"]);
   if (!p.sexo) return vazio(["sexo"]);
+  // Variante sem fonte conferida: não calcula (nem em avaliações antigas).
+  const pendenteDeFonte = PROTOCOLOS_DOBRAS[dados.protocolo].porSexo[p.sexo].indisponivel;
+  if (pendenteDeFonte) return vazio([`conferência da fonte do protocolo (${pendenteDeFonte.toLowerCase()})`]);
 
   const sitios = dobrasDoProtocolo(dados.protocolo, p.sexo, dados.versaoSlaughter);
   const faltaDobra = sitios.filter((s) => !(dados.valores[s] && (dados.valores[s] as number) > 0)).map((s) => DOBRAS[s].toLowerCase());
@@ -817,6 +854,12 @@ export function calcularDobras(dados: DadosDobras, p: Pessoa): ResultadoDobras {
         0.00054649 * (p.alturaCm as number);
       return resultado(d, siri(d));
     }
+    case "guedes":
+      // Só chega aqui se a variante for liberada (indisponivel removido).
+      {
+        const d = p.sexo === "masculino" ? 1.17136 - 0.06706 * Math.log10(soma) : 1.1665 - 0.07063 * Math.log10(soma);
+        return resultado(d, siri(d));
+      }
   }
 }
 
