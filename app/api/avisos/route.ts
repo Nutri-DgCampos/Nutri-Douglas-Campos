@@ -9,5 +9,5 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   const profissional = await exigirProfissionalDeTreino(request);
   if (profissional instanceof NextResponse) return profissional;
-  return NextResponse.json(await avisosDoUsuario(profissional.usuarioId), { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(await avisosDoUsuario(profissional), { headers: { "Cache-Control": "no-store" } });
 }

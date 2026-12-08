@@ -80,7 +80,7 @@ const MENU_MAIS = [NUTRICAO, TABELA_NUTRICIONAL, TREINO, PAGAMENTOS, EXAMES, PAR
 // Educador físico: só o Módulo de Treino.
 // Início do educador (SPEC 28/11/2026): primeiro item, antes de Alunos.
 const INICIO_EDUCADOR: Item = { rotulo: "Início", icone: "pi-home", destino: "/treino/inicio", prefixos: ["/treino/comprovantes"] };
-const TREINO_EDUCADOR: Item = { rotulo: "Alunos", icone: "pi-bolt", destino: "/treino", excluir: ["/treino/inicio", "/treino/comprovantes", "/treino/planos", "/treino/perfil"] };
+const TREINO_EDUCADOR: Item = { rotulo: "Alunos", icone: "pi-bolt", destino: "/treino", excluir: ["/treino/inicio", "/treino/comprovantes", "/treino/planos", "/treino/perfil", "/treino/configuracoes"] };
 // Identidade dos PDFs do educador (T6, R8).
 const PERFIL_EDUCADOR: Item = { rotulo: "Meu perfil", icone: "pi-id-card", destino: "/treino/perfil" };
 // Planos, preços e tolerância do educador (T8, G1–G4).
@@ -102,6 +102,7 @@ export function NavegacaoNutri({ perfil = "admin" }: { perfil?: "admin" | "educa
   const educador = perfil === "educador";
   const subtitulo = educador ? "Módulo de Treino" : undefined;
   const titulo = educador ? "Solução Fit DLC" : undefined;
+  const configurarNotificacoes = educador ? "/treino/configuracoes/notificacoes" : "/nutricao/configuracoes/notificacoes";
   const algumDoMaisAtual = menuMais.some((item) => atual(caminho, item));
 
   return (
@@ -110,8 +111,9 @@ export function NavegacaoNutri({ perfil = "admin" }: { perfil?: "admin" | "educa
         <Marca subtitulo={subtitulo} titulo={titulo} />
 
         <div className="flex items-center gap-1">
-          {/* Sino de notificações (o atalho de Alertas segue no menu "Mais"). */}
-          {educador ? null : <SinoDeAvisos variante="barra" />}
+          {/* Sino de notificações (o atalho de Alertas segue no menu "Mais").
+              Educador: mesma central, com os avisos do Treino (SPEC 08/12/2026). */}
+          <SinoDeAvisos variante="barra" configurar={configurarNotificacoes} />
 
           <button
             type="button"
@@ -129,11 +131,9 @@ export function NavegacaoNutri({ perfil = "admin" }: { perfil?: "admin" | "educa
           <Marca subtitulo={subtitulo} titulo={titulo} />
         </div>
 
-        {educador ? null : (
-          <div className="mb-3">
-            <SinoDeAvisos variante="menu" />
-          </div>
-        )}
+        <div className="mb-3">
+          <SinoDeAvisos variante="menu" configurar={configurarNotificacoes} />
+        </div>
 
         <nav className="flex flex-1 flex-col gap-1" aria-label="Principal">
           {menuLateral.map((item) => (

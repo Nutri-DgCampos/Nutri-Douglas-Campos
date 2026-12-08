@@ -16,7 +16,7 @@ import { configurarWebPush } from "./filaDeNotificacoes";
 const MAXIMO_DE_TENTATIVAS = 3;
 
 export type AvisoProfissional = {
-  tipo: "desconforto" | "renovacao_treino" | "pagamento_treino" | "vinculo" | "encerramento_treino";
+  tipo: "desconforto" | "renovacao_treino" | "pagamento_treino" | "vinculo" | "encerramento_treino" | "relatorio_treino";
   pacienteId: string;
   titulo: string;
   corpo: string;

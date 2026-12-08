@@ -16,7 +16,7 @@ export async function PATCH(request: Request, { params }: Parametros) {
   if (profissional instanceof NextResponse) return profissional;
   const corpo = await request.json().catch(() => null);
   if (!corpo || typeof corpo !== "object" || corpo.acao !== "marcar_como_visto") return recusar("Ação inválida.", 400);
-  const resultado = await marcarAvisoComoVisto(profissional.usuarioId, (await params).id);
+  const resultado = await marcarAvisoComoVisto(profissional, (await params).id);
   if (!resultado) return recusar("Aviso não encontrado.", 404);
   return NextResponse.json(resultado, { headers: { "Cache-Control": "no-store" } });
 }

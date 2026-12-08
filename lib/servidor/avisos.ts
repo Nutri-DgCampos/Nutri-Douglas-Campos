@@ -16,42 +16,62 @@ export type Aviso = {
   lido_em: string | null;
 };
 
-export async function avisosDoUsuario(usuarioId: string, limite = 30) {
-  const [lista, contagem] = await Promise.all([
+// Quem consulta: o usuário e se é administrador (nutricionista). Educador
+// físico só vê avisos de alunos com vínculo ativo com ele (SPEC 08/12/2026):
+// vínculo encerrado tira o aviso da lista, do contador, da marcação e da
+// abertura. Continuam visíveis o aviso sem aluno e o aviso de pedido de
+// vínculo (resposta ao pedido, que trata de um aluno ainda sem vínculo).
+export type Leitor = { usuarioId: string; admin: boolean };
+
+function visivel(leitor: Leitor, alias = "n") {
+  return leitor.admin
+    ? "true"
+    : `(${alias}.patient_id is null or ${alias}.tipo = 'vinculo' or exists (select 1 from public.treino_vinculos v
+          where v.patient_id = ${alias}.patient_id and v.profissional_id = ${alias}.usuario_id and v.fim is null))`;
+}
+
+async function contarNaoLidos(leitor: Leitor) {
+  const contagem = await obterPool().query<{ n: number }>(
+    `select count(*)::int as n from public.notificacoes_profissionais n
+      where n.usuario_id = $1 and n.lido_em is null and ${visivel(leitor)}`,
+    [leitor.usuarioId]
+  );
+  return contagem.rows[0].n;
+}
+
+export async function avisosDoUsuario(leitor: Leitor, limite = 30) {
+  const [lista, naoLidos] = await Promise.all([
     obterPool().query<Aviso>(
-      `select id, tipo, titulo, corpo, quantidade, criada_em, lido_em
-         from public.notificacoes_profissionais
-        where usuario_id = $1
-        order by criada_em desc
+      `select n.id, n.tipo, n.titulo, n.corpo, n.quantidade, n.criada_em, n.lido_em
+         from public.notificacoes_profissionais n
+        where n.usuario_id = $1 and ${visivel(leitor)}
+        order by n.criada_em desc
         limit $2`,
-      [usuarioId, limite]
+      [leitor.usuarioId, limite]
     ),
-    obterPool().query<{ n: number }>(
-      "select count(*)::int as n from public.notificacoes_profissionais where usuario_id = $1 and lido_em is null",
-      [usuarioId]
-    ),
+    contarNaoLidos(leitor),
   ]);
-  return { avisos: lista.rows, naoLidos: contagem.rows[0].n };
+  return { avisos: lista.rows, naoLidos };
 }
 
 // Marca só este aviso como lido, se for do próprio usuário. Idempotente: o
 // primeiro horário de leitura nunca muda. Não toca na pendência de origem,
-// em outros avisos nem na fila de push. null: aviso inexistente ou de outra
-// conta (mesma resposta para os dois casos).
-async function marcarLido(usuarioId: string, id: string) {
+// em outros avisos nem na fila de push. null: aviso inexistente, de outra
+// conta ou de aluno sem vínculo (mesma resposta para todos os casos).
+async function marcarLido(leitor: Leitor, id: string) {
   const r = await obterPool().query<{ id: string; lido_em: string; destino: string }>(
-    `update public.notificacoes_profissionais
-        set lido_em = coalesce(lido_em, now())
-      where id = $1 and usuario_id = $2
-      returning id, lido_em, destino`,
-    [id, usuarioId]
+    `update public.notificacoes_profissionais n
+        set lido_em = coalesce(n.lido_em, now())
+      where n.id = $1 and n.usuario_id = $2 and ${visivel(leitor)}
+      returning n.id, n.lido_em, n.destino`,
+    [id, leitor.usuarioId]
   );
   return r.rows[0] ?? null;
 }
 
 // "Abrir": marca o aviso como lido e devolve o destino.
-export async function abrirAviso(usuarioId: string, id: string) {
-  const destino = (await marcarLido(usuarioId, id))?.destino;
+export async function abrirAviso(leitor: Leitor, id: string) {
+  const destino = (await marcarLido(leitor, id))?.destino;
   // Só caminhos internos.
   return destino && destino.startsWith("/") && !destino.startsWith("//") ? destino : null;
 }
@@ -59,15 +79,11 @@ export async function abrirAviso(usuarioId: string, id: string) {
 // "Marcar como visto" no sino (SPEC 24/11/2026): mesma leitura do "Abrir",
 // sem consultar nem abrir o destino. Devolve o estado confirmado do aviso e
 // a contagem atual de não lidos da conta inteira.
-export async function marcarAvisoComoVisto(usuarioId: string, id: string) {
+export async function marcarAvisoComoVisto(leitor: Leitor, id: string) {
   if (!UUID_DO_AVISO.test(id)) return null;
-  const aviso = await marcarLido(usuarioId, id);
+  const aviso = await marcarLido(leitor, id);
   if (!aviso) return null;
-  const contagem = await obterPool().query<{ n: number }>(
-    "select count(*)::int as n from public.notificacoes_profissionais where usuario_id = $1 and lido_em is null",
-    [usuarioId]
-  );
-  return { aviso: { id: aviso.id, lido_em: aviso.lido_em }, naoLidos: contagem.rows[0].n };
+  return { aviso: { id: aviso.id, lido_em: aviso.lido_em }, naoLidos: await contarNaoLidos(leitor) };
 }
 
 // Nome curto do aparelho a partir do navegador, para a lista em Configurações.

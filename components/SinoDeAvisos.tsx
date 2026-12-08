@@ -19,6 +19,7 @@ const ICONE: Record<string, string> = {
   desconforto: "pi-exclamation-triangle",
   encerramento: "pi-flag",
   encerramento_treino: "pi-flag",
+  relatorio_treino: "pi-chart-bar",
 };
 
 function quando(iso: string) {
@@ -31,8 +32,9 @@ function quando(iso: string) {
 // servidor é a fonte da contagem (todos os não lidos da conta, não só os 30
 // da lista).
 
-type Estado = { dados: Dados | null; marcando: ReadonlySet<string>; anuncio: string };
-const INICIAL: Estado = { dados: null, marcando: new Set(), anuncio: "" };
+// erro: a última consulta falhou e ainda não há lista para mostrar.
+type Estado = { dados: Dados | null; marcando: ReadonlySet<string>; anuncio: string; erro: boolean };
+const INICIAL: Estado = { dados: null, marcando: new Set(), anuncio: "", erro: false };
 let estado = INICIAL;
 const ouvintes = new Set<() => void>();
 function definir(parcial: Partial<Estado>) {
@@ -61,10 +63,13 @@ function atualizar(): Promise<boolean> {
       if (consulta < consultaAplicada) return true;
       if (geracaoDaConsulta !== geracao) return atualizar();
       consultaAplicada = consulta;
-      definir({ dados });
+      definir({ dados, erro: false });
       return true;
     })
-    .catch(() => false);
+    .catch(() => {
+      if (!estado.dados) definir({ erro: true });
+      return false;
+    });
 }
 
 // Atualização periódica e ao voltar para a janela, uma vez para todas as variantes.
@@ -205,9 +210,16 @@ function ItemDoAviso({ aviso, marcando }: { aviso: Aviso; marcando: boolean }) {
 // conteúdo, em /avisos/[id]) ou "Marcar como visto" (marca só aquele e fica
 // no painel). O estado vem do servidor e vale em todos os aparelhos; a lista
 // é atualizada a cada minuto e ao voltar para a janela.
-export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" }) {
+export default function SinoDeAvisos({
+  variante,
+  configurar = "/nutricao/configuracoes/notificacoes",
+}: {
+  variante: "barra" | "menu";
+  // Preferências do módulo (Nutrição ou Treino).
+  configurar?: string;
+}) {
   const painel = useRef<OverlayPanel>(null);
-  const { dados, marcando, anuncio } = useSyncExternalStore(assinar, () => estado, () => INICIAL);
+  const { dados, marcando, anuncio, erro } = useSyncExternalStore(assinar, () => estado, () => INICIAL);
 
   const naoLidos = dados?.naoLidos ?? 0;
   const contador = naoLidos > 99 ? "99+" : String(naoLidos);
@@ -248,7 +260,7 @@ export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" 
         <div className="flex items-center justify-between gap-2 border-b border-gray-200 pb-2">
           <p className="font-bold text-gray-900">Notificações</p>
           <Link
-            href="/nutricao/configuracoes/notificacoes"
+            href={configurar}
             className="text-xs font-semibold text-primary-700 hover:underline"
             onClick={() => painel.current?.hide()}
           >
@@ -258,7 +270,14 @@ export default function SinoDeAvisos({ variante }: { variante: "barra" | "menu" 
         <p className="sr-only" role="status" aria-live="polite">
           {anuncio}
         </p>
-        {!dados ? (
+        {!dados && erro ? (
+          <div className="py-4 text-sm text-red-800" role="alert">
+            Não foi possível carregar as notificações.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void atualizar()}>
+              Tentar de novo
+            </button>
+          </div>
+        ) : !dados ? (
           <p className="py-4 text-sm text-gray-500">Carregando...</p>
         ) : dados.avisos.length === 0 ? (
           <p className="py-4 text-sm text-gray-500">Nenhuma notificação ainda.</p>

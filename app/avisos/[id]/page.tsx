@@ -16,6 +16,6 @@ export default async function AbrirAvisoPage({ params }: { params: Promise<{ id:
   const profissional = await profissionalDeTreino(contexto);
   if (!profissional) redirect("/app");
 
-  const destino = await abrirAviso(profissional.usuarioId, id);
+  const destino = await abrirAviso(profissional, id);
   redirect(destino ?? "/app");
 }

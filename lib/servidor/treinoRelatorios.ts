@@ -18,6 +18,7 @@ import {
 } from "@/lib/treinoRelatorio";
 import { obterPool } from "./banco";
 import { enfileirarAtualizacao } from "./notificacoes";
+import { enfileirarParaProfissionais } from "./pushProfissional";
 import { consolidarEndurance } from "./treinoRelatorioEndurance";
 
 export type Modalidade = "musculacao" | "corrida" | "ciclismo";
@@ -233,16 +234,41 @@ export async function fecharSemanas(hoje = hojeNoBrasil(), filtro?: { profission
   for (const p of pendentes.rows) {
     const semana = await consolidarSemana(p.patient_id, p.profissional_id, p.semana, p.modalidade);
     if (!semana) continue;
-    const r = await obterPool().query(
+    const r = await obterPool().query<{ id: string }>(
       `insert into public.treino_relatorios
          (patient_id, profissional_id, semana_inicio, semana_fim, dados, sem_registros, adesao, adesao_minima, em_pausa, modalidade)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       on conflict (patient_id, profissional_id, semana_inicio, modalidade) do nothing`,
+       on conflict (patient_id, profissional_id, semana_inicio, modalidade) do nothing
+       returning id`,
       [p.patient_id, p.profissional_id, p.semana, semana.semanaFim, semana.dados, semana.semRegistros, semana.adesao, p.adesao_minima, semana.emPausa, p.modalidade]
     );
     criados += r.rowCount ?? 0;
+    // Central de notificações do Treino (SPEC 08/12/2026): aviso ao
+    // profissional do relatório recém-criado da última semana fechada (as
+    // semanas recuperadas não geram aviso). Um aviso por relatório e
+    // destinatário: reprocessar não duplica (o relatório já existe e a
+    // chave do aviso também).
+    if (r.rows[0] && p.semana > somarDias(fechada, -7)) {
+      await avisarRelatorioDeTreino(r.rows[0].id, p.patient_id, p.profissional_id, p.semana, p.modalidade).catch((erro) =>
+        console.error("Erro ao avisar relatório de treino:", r.rows[0].id, erro instanceof Error ? erro.message : erro)
+      );
+    }
   }
   return criados;
+}
+
+const NOME_DA_MODALIDADE: Record<Modalidade, string> = { musculacao: "musculação", corrida: "corrida", ciclismo: "ciclismo" };
+
+async function avisarRelatorioDeTreino(relatorioId: string, patientId: string, profissionalId: string, semana: string, modalidade: Modalidade) {
+  const aluno = await obterPool().query<{ name: string }>("select name from public.patients where id = $1", [patientId]);
+  await enfileirarParaProfissionais([profissionalId], {
+    tipo: "relatorio_treino",
+    pacienteId: patientId,
+    titulo: aluno.rows[0]?.name ?? "Aluno",
+    corpo: `Relatório semanal de ${NOME_DA_MODALIDADE[modalidade]} (semana de ${semana.slice(8, 10)}/${semana.slice(5, 7)}) pronto para a devolutiva.`,
+    destino: `/treino/relatorios/${relatorioId}`,
+    referenciaId: relatorioId,
+  });
 }
 
 // ---------------------------------------------------------------------------
