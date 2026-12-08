@@ -7,6 +7,8 @@ import { avisar, pedirConfirmacao } from "@/lib/avisos";
 import { abrirDocumento } from "@/lib/visualizador";
 import { Button } from "primereact/button";
 import { InputText } from "primereact/inputtext";
+import { Tag } from "primereact/tag";
+import AvisoDeDietaWhatsApp, { type AvisoNaLista } from "@/components/dietas/AvisoDeDietaWhatsApp";
 
 async function testarNotificacaoPush() {
   const {
@@ -188,6 +190,59 @@ const [avisosFormularios, setAvisosFormularios] = useState<
   { patient_id: string; name: string; anamnese: boolean; recordatorio: boolean }[]
 >([]);
 
+// Avisos de dieta disponível pelo WhatsApp ainda não confirmados (SPEC
+// 05/12/2026): a publicação não tira o paciente da lista; só a confirmação.
+const [avisosDieta, setAvisosDieta] = useState<(AvisoNaLista & { data_dieta: string })[]>([]);
+const [avisoAberto, setAvisoAberto] = useState<AvisoNaLista | null>(null);
+const [confirmandoAviso, setConfirmandoAviso] = useState<string | null>(null);
+
+function carregarAvisosDieta() {
+  return fetch("/api/nutricao/avisos-dieta", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((d) => setAvisosDieta(d.avisos ?? []))
+    .catch((erro) => console.error("Erro ao carregar avisos de dieta:", erro));
+}
+
+function mudarEstadoDoAviso(id: string, estado: AvisoNaLista["estado"]) {
+  setAvisosDieta((atuais) => atuais.map((a) => (a.id === id ? { ...a, estado } : a)));
+  setAvisoAberto((atual) => (atual && atual.id === id ? { ...atual, estado } : atual));
+}
+
+// Confirmação direto do cartão: só sai da lista depois de salva.
+async function confirmarAvisoDoCartao(aviso: AvisoNaLista) {
+  if (confirmandoAviso) return;
+  setConfirmandoAviso(aviso.id);
+  try {
+    const r = await fetch(`/api/nutricao/avisos-dieta/${aviso.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acao: "confirmar", entregaId: aviso.entrega_id }),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) {
+      avisar(d?.erro ?? "Não foi possível salvar a confirmação. O aviso continua pendente; tente novamente.", "error");
+      await carregarAvisosDieta();
+      return;
+    }
+    setAvisosDieta((atuais) => atuais.filter((a) => a.id !== aviso.id));
+    avisar(`Aviso de dieta concluído para ${aviso.nome}.`, "success");
+  } catch {
+    avisar("Não foi possível salvar a confirmação. O aviso continua pendente; tente novamente.", "error");
+  } finally {
+    setConfirmandoAviso(null);
+  }
+}
+
+async function adiarAvisoDoCartao(aviso: AvisoNaLista) {
+  const r = await fetch(`/api/nutricao/avisos-dieta/${aviso.id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acao: "adiar" }),
+  }).catch(() => null);
+  if (r?.ok) mudarEstadoDoAviso(aviso.id, "pendente");
+  else await carregarAvisosDieta();
+}
+
 function carregarAvisosFormularios() {
   fetch("/api/nutricao/formularios/avisos", { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : { avisos: [] }))
@@ -318,6 +373,7 @@ useEffect(() => {
 
   carregarPendencias();
   carregarAvisosFormularios();
+  carregarAvisosDieta();
 }, []);
 
 const pacientesFiltrados = pacientes.filter((paciente) =>
@@ -348,8 +404,10 @@ const pacientesPrimeiraDieta = pacientes.filter((paciente) => {
   return !jaRecebeuDieta;
 });
 
-// Lista única de dietas pendentes
-const dietasPendentes = [
+// Lista única de dietas pendentes: a elaborar e avisos de dieta disponível.
+// Um cartão por paciente; com aviso aberto, o cartão é o do aviso.
+const comAviso = new Set(avisosDieta.map((a) => a.patient_id));
+const dietasElaborar = [
   ...pacientesPrimeiraDieta.map((paciente) => ({
     id: `primeira-${paciente.id}`,
     tipo: "Primeira dieta",
@@ -414,6 +472,31 @@ planoEscolhido: null,
 observacaoInterna: null,
   })),
 ];
+
+type Pendencia = (typeof dietasElaborar)[number] & { aviso: (AvisoNaLista & { data_dieta: string }) | null };
+
+const dietasPendentes: Pendencia[] = [
+  ...avisosDieta.map((aviso) => ({
+    id: `aviso-${aviso.id}`,
+    tipo: "Dieta publicada",
+    nome: aviso.nome,
+    pacienteId: aviso.patient_id,
+    paciente: pacientes.find((item) => item.id === aviso.patient_id) ?? { id: aviso.patient_id, name: aviso.nome },
+    ultimoPeso: null,
+    planoEscolhido: null,
+    observacaoInterna: null,
+    aviso,
+  })),
+  ...dietasElaborar.filter((p) => !p.pacienteId || !comAviso.has(p.pacienteId)).map((p) => ({ ...p, aviso: null })),
+];
+
+// Estado do cartão (SPEC 05/12/2026, seção 2).
+function situacaoDoCartao(p: Pendencia) {
+  if (p.aviso?.estado === "aguardando_confirmacao") return { rotulo: "Aguardando confirmação de envio", severidade: "warning" as const };
+  if (p.aviso) return { rotulo: "Dieta disponível · aviso pendente", severidade: "success" as const };
+  if (p.paciente) return { rotulo: "Aguardando elaboração", severidade: "secondary" as const };
+  return null;
+}
 
 useEffect(() => {
   async function carregarHistorico() {
@@ -1100,8 +1183,10 @@ setArquivosDieta([]);
   </h2>
 
   <p className="mt-2 text-sm text-gray-600">
-    Pacientes que precisam receber a primeira dieta, solicitaram
-    renovação ou estão aguardando cadastro.
+    Reúne as dietas a elaborar (primeira dieta, renovação, formulários
+    recebidos e cadastros) e os avisos de dieta disponível que ainda
+    precisam ser enviados ao paciente pelo WhatsApp. O aviso só sai da
+    lista depois que você confirma o envio.
   </p>
 
   {carregandoPendencias ? (
@@ -1126,7 +1211,12 @@ setArquivosDieta([]);
 
             <p className="mt-1 text-sm text-gray-600">
   {pendencia.tipo}
+  {pendencia.aviso ? ` em ${pendencia.aviso.data_dieta.split("-").reverse().join("/")}` : ""}
 </p>
+{(() => {
+  const situacao = situacaoDoCartao(pendencia);
+  return situacao ? <Tag value={situacao.rotulo} severity={situacao.severidade} className="selo-status mt-2" /> : null;
+})()}
 
 {(() => {
   const aviso = avisosFormularios.find((a) => a.patient_id === pendencia.pacienteId);
@@ -1178,26 +1268,48 @@ setArquivosDieta([]);
           </div>
 
           {pendencia.paciente ? (
-            <div className="flex flex-wrap gap-2">
-            <Button size="small"
-              type="button"
-              outlined
-              icon="pi pi-th-large"
-              label="Módulo de Nutrição"
-              onClick={() => router.push(`/nutricao/${pendencia.paciente.id}`)}
-            />
-            <Button size="small"
-              type="button"
-              onClick={() => {
-                setPacienteSelecionado(pendencia.paciente);
-                setBusca(pendencia.nome);
-                setEhRevisao(false);
-                marcarAvisosVistos(pendencia.paciente.id);
-              }}
-             
-            >
-              Preparar dieta
-            </Button>
+            <div className="flex max-w-sm flex-col items-stretch gap-2 sm:items-end">
+              <div className="flex flex-wrap gap-2 sm:justify-end">
+                <Button size="small"
+                  type="button"
+                  outlined
+                  icon="pi pi-th-large"
+                  label="Módulo de Nutrição"
+                  onClick={() => {
+                    marcarAvisosVistos(pendencia.paciente.id);
+                    router.push(`/nutricao/${pendencia.paciente.id}`);
+                  }}
+                />
+                {pendencia.aviso?.estado === "aguardando_confirmacao" ? (
+                  <>
+                    <Button size="small" type="button" outlined icon="pi pi-whatsapp" severity="success" label="Abrir WhatsApp novamente" onClick={() => setAvisoAberto(pendencia.aviso)} />
+                    <Button size="small" type="button" text label="Ainda não enviei" onClick={() => adiarAvisoDoCartao(pendencia.aviso!)} />
+                    <Button
+                      size="small"
+                      type="button"
+                      icon="pi pi-check"
+                      label="Confirmar envio e concluir"
+                      loading={confirmandoAviso === pendencia.aviso.id}
+                      onClick={() => confirmarAvisoDoCartao(pendencia.aviso!)}
+                    />
+                  </>
+                ) : (
+                  <Button
+                    size="small"
+                    type="button"
+                    icon="pi pi-whatsapp"
+                    severity="success"
+                    label="Avisar pelo WhatsApp"
+                    disabled={!pendencia.aviso}
+                    onClick={() => pendencia.aviso && setAvisoAberto(pendencia.aviso)}
+                  />
+                )}
+              </div>
+              {pendencia.aviso?.estado === "aguardando_confirmacao" ? (
+                <p className="text-xs text-gray-600 sm:text-right">Confirme somente se você já enviou a mensagem ao paciente pelo WhatsApp.</p>
+              ) : !pendencia.aviso ? (
+                <p className="text-xs text-gray-500 sm:text-right">Publique a dieta no Módulo de Nutrição para avisar o paciente.</p>
+              ) : null}
             </div>
           ) : (
             <Button severity="warning" size="small"
@@ -1428,6 +1540,18 @@ setArquivosDieta([]);
 )}
 
       </main>
+      {avisoAberto ? (
+        <AvisoDeDietaWhatsApp
+          key={avisoAberto.id}
+          aviso={avisoAberto}
+          onFechar={() => setAvisoAberto(null)}
+          onEstado={(estado) => mudarEstadoDoAviso(avisoAberto.id, estado)}
+          onConcluido={() => {
+            setAvisosDieta((atuais) => atuais.filter((a) => a.id !== avisoAberto.id));
+            setAvisoAberto(null);
+          }}
+        />
+      ) : null}
       {mostrarConfirmacao && (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
     <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">

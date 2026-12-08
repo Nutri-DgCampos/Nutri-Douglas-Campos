@@ -3,6 +3,7 @@ import { hojeNoBrasil } from "@/lib/cronograma";
 import { NUTRIENTES_DO_PAINEL, pendenciasDoEnvio, totaisDaDieta, validarDocumento } from "@/lib/nutricao/dieta";
 import { gravarArquivo, removerArquivo, resolverCaminho } from "@/lib/servidor/arquivos";
 import { registrarAcao } from "@/lib/servidor/auditoria";
+import { registrarAvisoDeDieta } from "@/lib/servidor/avisosDieta";
 import { obterPool } from "@/lib/servidor/banco";
 import { UUID, buscarDieta, dadosDaEmissao, gastosDasAvaliacoes } from "@/lib/servidor/dietas";
 import { exigirNutricionista, recusar } from "@/lib/servidor/http";
@@ -195,6 +196,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       "criacao",
       { dieta_id: id, numero: versao.rows[0].numero, titulo: documento.titulo, novo_ciclo: novoCiclo, entrega_id: entregaId }
     );
+
+    // Aviso pelo WhatsApp (SPEC 05/12/2026): pendente até o nutricionista
+    // confirmar que enviou. Publicar não é avisar.
+    await registrarAvisoDeDieta(cliente, pacienteId, entrega.rows[0].id);
 
     await cliente.query("commit");
     arquivoGravado = null;

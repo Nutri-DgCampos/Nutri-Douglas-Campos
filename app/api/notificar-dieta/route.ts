@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { registrarAvisoDeDieta } from "@/lib/servidor/avisosDieta";
 import { obterPool } from "@/lib/servidor/banco";
 import { exigirNutricionista, recusar } from "@/lib/servidor/http";
 import { enfileirarAtualizacao } from "@/lib/servidor/notificacoes";
@@ -33,6 +34,20 @@ export async function POST(request: Request) {
 
     if (!entrega) {
       return recusar("Dieta ainda não publicada.", 409);
+    }
+
+    // Envio por PDF (fluxo antigo): também gera o aviso pelo WhatsApp, que
+    // fica pendente até a confirmação do nutricionista (SPEC 05/12/2026).
+    const cliente = await obterPool().connect();
+    try {
+      await cliente.query("begin");
+      await registrarAvisoDeDieta(cliente, entrega.patient_id, entregaId);
+      await cliente.query("commit");
+    } catch (erroAviso) {
+      await cliente.query("rollback").catch(() => undefined);
+      console.error("Erro ao registrar aviso de dieta:", entregaId, erroAviso instanceof Error ? erroAviso.message : String(erroAviso));
+    } finally {
+      cliente.release();
     }
 
     await enfileirarAtualizacao("dieta", entrega.patient_id, entregaId);
