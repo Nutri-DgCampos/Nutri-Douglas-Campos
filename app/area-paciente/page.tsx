@@ -12,6 +12,7 @@ import EnvioTreino from "@/components/EnvioTreino";
 import InicioDoAlunoDoTreino from "@/components/treino/InicioDoAlunoDoTreino";
 import EncerramentoDoTreino from "@/components/treino/EncerramentoDoTreino";
 import EscolhaDeRenovacao from "@/components/EscolhaDeRenovacao";
+import FrequenciaDosRelatorios from "@/components/paciente/FrequenciaDosRelatorios";
 import { dataBr, ROTULO_DA_DECISAO, type DecisaoDeRenovacao } from "@/lib/encerramento";
 import { api } from "@/lib/api";
 import { avisar } from "@/lib/avisos";
@@ -49,7 +50,6 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
     const [ultimoScore, setUltimoScore] = useState<number | null>(null);
     const [situacao, setSituacao] = useState<SituacaoDosRelatorios | null>(null);
     const [renovacaoSolicitada, setRenovacaoSolicitada] = useState(false);
-    const [enviandoRenovacao, setEnviandoRenovacao] = useState(false);
     // Aluno próprio de educador físico (T7b): início só com o Treino.
     const [somenteTreino, setSomenteTreino] = useState<boolean | null>(null);
     // Etapa final da Nutrição (SPEC Renovação e encerramento, 24/11/2026):
@@ -124,58 +124,6 @@ const [pagamentoAtrasado, setPagamentoAtrasado] = useState(false);
   window.location.href = "/login";
 }
 
-async function solicitarRenovacao(planoEscolhido: string): Promise<boolean> {
-  if (!paciente) return false;
-
-  const { data: ultimoRelatorio, error } = await api
-  .from("patient_reports")
-  .select("weight")
-  .eq("patient_id", paciente.id)
-  .not("weight", "is", null)
-  .order("created_at", { ascending: false })
-  .limit(1)
-  .maybeSingle();
-
-if (error) {
-  console.error("Erro ao buscar último peso:", error);
-  avisar("Não foi possível solicitar a renovação.");
-  return false;
-}
-
-console.log("ÚLTIMO PESO:", ultimoRelatorio?.weight);
-const { error: erroRenovacao } = await api
-  .from("renewal_requests")
-  .insert({
-    patient_id: paciente.id,
-    cycle_id: cicloAtivo?.id ?? null,
-    last_weight: ultimoRelatorio?.weight ?? paciente.initial_weight ?? null,
-    requested_plan: planoEscolhido,
-    status: "pendente",
-  });
-
-if (erroRenovacao) {
-  console.error("Erro ao solicitar renovação:", erroRenovacao);
-  avisar("Não foi possível solicitar a renovação.");
-  return false;
-}
-
-avisar("Solicitação de renovação enviada com sucesso!");
-return true;
-}
-
-// Uma solicitação por vez: os botões somem assim que ela é registrada.
-async function pedirRenovacao(planoEscolhido: string) {
-  if (enviandoRenovacao || renovacaoSolicitada) return;
-
-  setEnviandoRenovacao(true);
-  const registrada = await solicitarRenovacao(planoEscolhido);
-  setEnviandoRenovacao(false);
-
-  if (registrada) {
-    setRenovacaoSolicitada(true);
-    setMostrarPlanosRenovacao(false);
-  }
-}
 
     useEffect(() => {
   async function carregarPaciente() {
@@ -639,13 +587,17 @@ carregarPaciente();
                 </span>
               </p>
             ) : renovacaoSolicitada ? (
-              <p className="mt-4 flex items-start gap-2 rounded-xl bg-primary-50 p-3 text-sm font-medium text-primary-800">
-                <i className="pi pi-check-circle mt-0.5" aria-hidden />
-                <span>
-                  Solicitação de renovação enviada. Aguarde o contato do
-                  nutricionista.
-                </span>
-              </p>
+              <>
+                <p className="mt-4 flex items-start gap-2 rounded-xl bg-primary-50 p-3 text-sm font-medium text-primary-800">
+                  <i className="pi pi-check-circle mt-0.5" aria-hidden />
+                  <span>
+                    Solicitação de renovação enviada. Aguarde o contato do
+                    nutricionista.
+                  </span>
+                </p>
+                {/* Trocas sucessivas enquanto o pedido está pendente (SPEC 09/12/2026). */}
+                <FrequenciaDosRelatorios compacta />
+              </>
             ) : !mostrarPlanosRenovacao ? (
               <Button
                 type="button"
@@ -655,25 +607,17 @@ carregarPaciente();
                 onClick={() => setMostrarPlanosRenovacao(true)}
               />
             ) : (
-              <div className="mt-4 border-t border-gray-200 pt-4">
-                <p className="font-semibold text-gray-900">
-                  Qual plano deseja renovar?
-                </p>
-
-                <div className="mt-3 flex flex-col gap-2">
-                  {["Semanal", "Quinzenal", "Mensal"].map((plano) => (
-                    <Button
-                      key={plano}
-                      type="button"
-                      label={plano}
-                      outlined
-                      className="w-full justify-start"
-                      disabled={enviandoRenovacao}
-                      onClick={() => pedirRenovacao(plano)}
-                    />
-                  ))}
-                </div>
-              </div>
+              // Escolha da frequência dos relatórios do novo ciclo, com
+              // explicação e confirmação (SPEC 09/12/2026). Salvar cria o
+              // pedido de renovação no servidor, como antes.
+              <FrequenciaDosRelatorios
+                onSalvo={() => {
+                  setRenovacaoSolicitada(true);
+                  setMostrarPlanosRenovacao(false);
+                  avisar("Solicitação de renovação enviada com sucesso!");
+                }}
+                onCancelar={() => setMostrarPlanosRenovacao(false)}
+              />
             )}
           </section>
         )}

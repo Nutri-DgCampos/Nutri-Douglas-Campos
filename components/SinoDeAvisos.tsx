@@ -20,6 +20,7 @@ const ICONE: Record<string, string> = {
   encerramento: "pi-flag",
   encerramento_treino: "pi-flag",
   relatorio_treino: "pi-chart-bar",
+  frequencia: "pi-calendar",
 };
 
 function quando(iso: string) {
