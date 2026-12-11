@@ -10,6 +10,12 @@ const FINAL = [
   "",
   "Para melhorar sua experiência e facilitar o acompanhamento, recomendo instalar o aplicativo no celular e ativar as notificações. Assim, você poderá receber os lembretes dos relatórios e os avisos de novas orientações. Ao acessar, siga as instruções do aplicativo para concluir essas configurações.",
   "",
+  // Tutoriais (SPEC 10/12/2026): bloco aprovado, iPhone antes de Android.
+  "Para ver como instalar o aplicativo, escolha o tutorial do seu celular:",
+  "",
+  "📱 iPhone: https://www.youtube.com/shorts/kKF0s6JTFbY",
+  "📱 Android: https://www.youtube.com/shorts/1OZ7svrFEnY",
+  "",
   "Se tiver alguma dúvida, estou à disposição!",
   "",
   "Mais que uma dieta, um estilo de vida!",
@@ -43,9 +49,17 @@ test("4.3: senha provisória indisponível usa Esqueci minha senha", () => {
   );
 });
 
-test("todas as versões recomendam instalar e ativar notificações", () => {
+test("todas as versões recomendam instalar e ativar notificações, com os tutoriais no lugar aprovado", () => {
   for (const acesso of [{ tipo: "provisoria", senha: "x1" }, { tipo: "propria" }, { tipo: "recuperar" }]) {
-    assert.match(mensagemDeDietaDisponivel({ nome: "Ana", email: "ana@exemplo.com", acesso }), /instalar o aplicativo no celular e ativar as notificações/);
+    const m = mensagemDeDietaDisponivel({ nome: "Ana", email: "ana@exemplo.com", acesso });
+    assert.match(m, /instalar o aplicativo no celular e ativar as notificações/);
+    const config = m.indexOf("concluir essas configurações.");
+    const iphone = m.indexOf("📱 iPhone: https://www.youtube.com/shorts/kKF0s6JTFbY");
+    const android = m.indexOf("📱 Android: https://www.youtube.com/shorts/1OZ7svrFEnY");
+    const duvida = m.indexOf("Se tiver alguma dúvida");
+    assert.ok(config < iphone && iphone < android && android < duvida);
+    assert.ok(m.includes("configurações.\n\nPara ver como instalar") && m.includes("1OZ7svrFEnY\n\nSe tiver"));
+    assert.ok(m.endsWith("Mais que uma dieta, um estilo de vida!"));
   }
 });
 

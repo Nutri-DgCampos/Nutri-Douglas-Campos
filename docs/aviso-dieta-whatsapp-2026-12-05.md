@@ -34,7 +34,7 @@ Texto da SPEC, com o primeiro nome e o e-mail do login (nunca o e-mail de contat
 - **Senha própria:** "Senha: utilize a senha que você já cadastrou...".
 - **Senha provisória desconhecida:** "Para definir ou recuperar sua senha, toque em 'Esqueci minha senha'...". Se o envio de e-mails (SMTP) não estiver configurado, essa recuperação não funciona: a janela pede a senha ou que o nutricionista defina uma nova no cadastro.
 
-Todas as versões recomendam instalar o aplicativo e ativar as notificações. O link do WhatsApp codifica acentos, quebras de linha, emoji e caracteres especiais. A senha e o texto com credenciais nunca vão para o banco, o histórico ou os logs: o registro guarda só `modelo_mensagem = dieta-disponivel-v1`.
+Todas as versões recomendam instalar o aplicativo e ativar as notificações. O link do WhatsApp codifica acentos, quebras de linha, emoji e caracteres especiais. A senha e o texto com credenciais nunca vão para o banco, o histórico ou os logs: o registro guarda só `modelo_mensagem` (`dieta-disponivel-v2` desde os tutoriais de instalação, 10/12/2026).
 
 ## Servidor
 

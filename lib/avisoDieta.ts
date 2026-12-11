@@ -13,9 +13,18 @@ import { primeiroNome } from "./whatsapp.ts";
 
 // Versão do texto padrão, registrada com a confirmação (o texto em si, que
 // pode ter a senha, não é gravado).
-export const MODELO_DO_AVISO = "dieta-disponivel-v1";
+export const MODELO_DO_AVISO = "dieta-disponivel-v2";
 
 export const ENDERECO_DO_APLICATIVO = "https://www.nutridgcampos.com";
+
+// Tutoriais de instalação do aplicativo (SPEC 10/12/2026), só na mensagem
+// de dieta disponível.
+export const TUTORIAIS_DE_INSTALACAO = [
+  "Para ver como instalar o aplicativo, escolha o tutorial do seu celular:",
+  "",
+  "📱 iPhone: https://www.youtube.com/shorts/kKF0s6JTFbY",
+  "📱 Android: https://www.youtube.com/shorts/1OZ7svrFEnY",
+];
 
 export type AcessoNaMensagem =
   | { tipo: "provisoria"; senha: string }
@@ -54,6 +63,9 @@ export function mensagemDeDietaDisponivel(dados: { nome: string; email: string; 
     "Confira as refeições, quantidades e orientações que preparei para você.",
     "",
     "Para melhorar sua experiência e facilitar o acompanhamento, recomendo instalar o aplicativo no celular e ativar as notificações. Assim, você poderá receber os lembretes dos relatórios e os avisos de novas orientações. Ao acessar, siga as instruções do aplicativo para concluir essas configurações.",
+    "",
+    // Tutoriais de instalação (SPEC 10/12/2026): iPhone antes de Android.
+    ...TUTORIAIS_DE_INSTALACAO,
     "",
     "Se tiver alguma dúvida, estou à disposição!",
     "",

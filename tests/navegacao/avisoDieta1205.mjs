@@ -213,7 +213,7 @@ const [c1, c2] = await Promise.all([
   api(pg, `/api/nutricao/avisos-dieta/${AV1}`, "POST", { acao: "confirmar", entregaId: ENT1 }),
 ]);
 const confirmado = sql(`select estado || '|' || (confirmado_por is not null) || '|' || modelo_mensagem || '|' || canal from dieta_avisos_whatsapp where id = '${AV1}';`);
-conferir("confirmação idempotente e registrada", c1.status === 200 && c2.status === 200 && [c1, c2].filter((c) => c.corpo?.repetido).length === 1 && confirmado === "confirmado|true|dieta-disponivel-v1|whatsapp", [c1, c2, confirmado]);
+conferir("confirmação idempotente e registrada", c1.status === 200 && c2.status === 200 && [c1, c2].filter((c) => c.corpo?.repetido).length === 1 && confirmado === "confirmado|true|dieta-disponivel-v2|whatsapp", [c1, c2, confirmado]);
 await abrirDietas();
 conferir("confirmado: cartão fora da lista e contador atualizado", (await cA.count()) === 0 && (await contador()) === antes - 1, await contador());
 
