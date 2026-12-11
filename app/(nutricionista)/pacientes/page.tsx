@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useRouter, useSearchParams } from "next/navigation";
 import { avisar, pedirConfirmacao } from "@/lib/avisos";
+import CliquesEmParceiros from "@/components/CliquesEmParceiros";
 import { Button } from "primereact/button";
 import { IconField } from "primereact/iconfield";
 import { InputIcon } from "primereact/inputicon";
@@ -337,6 +338,7 @@ try {
               </button>
             ))}
           </div>
+          <CliquesEmParceiros />
         </section>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">

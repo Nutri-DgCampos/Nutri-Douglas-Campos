@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "primereact/button";
 import CartaoDeNotificacoes from "@/components/paciente/CartaoDeNotificacoes";
@@ -682,24 +683,16 @@ carregarPaciente();
           convite="Receba um aviso no celular quando chegar o momento de responder ao seu relatório nutricional."
         />
 
-        <button
-          type="button"
-          onClick={() => router.push("/area-paciente/parceiros")}
-          className="cartao mt-4 flex w-full items-center gap-4 p-4 text-left hover:bg-gray-50"
+        {/* Parceiros em destaque (SPEC 08/12/2026): mesmo botão de "Planos
+            disponíveis" (laranja, ícone e pulso; sem animação com movimento
+            reduzido, pela regra global). */}
+        <Link
+          href="/area-paciente/parceiros"
+          className="botao-destaque p-button p-component mt-4 w-full justify-center gap-2 no-underline"
         >
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-600">
-            <i className="pi pi-users text-lg" aria-hidden />
-          </span>
-
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-gray-900">Parceiros</span>
-            <span className="block text-sm text-gray-500">
-              Benefícios e contatos
-            </span>
-          </span>
-
-          <i className="pi pi-chevron-right text-sm text-gray-400" aria-hidden />
-        </button>
+          <i className="pi pi-star-fill" aria-hidden />
+          <span className="p-button-label">Parceiros</span>
+        </Link>
       </div>
 
       <p className="mt-6 text-center text-sm">
