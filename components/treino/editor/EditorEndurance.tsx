@@ -35,6 +35,7 @@ import {
 } from "@/lib/treinoEndurance";
 import { JanelaIa, JanelaImportar, JanelaSalvarModelo, type Sugestao } from "./JanelasDoEditor";
 import ObservacoesDoTreino from "./ObservacoesDoTreino";
+import AvisoDoTreino from "./AvisoDoTreino";
 
 // Editores de corrida (VIS-04) e ciclismo (VIS-05), T4c. Mesmo padrão do
 // editor de musculação: o que se edita é o rascunho; "Enviar ao paciente"
@@ -711,6 +712,9 @@ export default function EditorEndurance({
           </section>
 
           <ObservacoesDoTreino plano={plano} somenteLeitura={somenteLeitura} onAlterar={(mudanca) => alterar((d) => mudanca(d.plano))} />
+
+          {/* Aviso pelo WhatsApp da última versão publicada (SPEC 08/12/2026). */}
+          <AvisoDoTreino programaId={programaId} versaoPublicada={programa.versoes[0]?.versao ?? null} />
 
           <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap gap-2 border-t border-gray-200 bg-white/95 px-1 py-3 backdrop-blur">
             <Button type="button" icon="pi pi-save" label="Salvar" onClick={salvar} disabled={somenteLeitura} />

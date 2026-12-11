@@ -19,6 +19,7 @@ import {
   volumeSemanalPorGrupo,
 } from "@/lib/treinoEditor";
 import PainelTreino from "@/components/PainelTreino";
+import AvisoDoTreino from "./AvisoDoTreino";
 import { Dropdown } from "primereact/dropdown";
 import ObservacoesDoTreino from "./ObservacoesDoTreino";
 import SessaoDoEditor, { type ItemDaBiblioteca } from "./SessaoDoEditor";
@@ -595,6 +596,9 @@ export default function EditorMusculacao({
           </section>
         ) : null}
       </div>
+
+      {/* Aviso pelo WhatsApp da última versão publicada (SPEC 08/12/2026). */}
+      <AvisoDoTreino programaId={programaId} versaoPublicada={programa.versoes[0]?.versao ?? null} />
 
       <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap gap-2 border-t border-gray-200 bg-white/95 px-1 py-3 backdrop-blur">
         <Button type="button" icon="pi pi-save" label="Salvar" onClick={salvar} disabled={somenteLeitura} />

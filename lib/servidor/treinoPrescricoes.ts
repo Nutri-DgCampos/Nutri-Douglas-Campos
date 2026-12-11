@@ -2,6 +2,7 @@ import { hojeNoBrasil } from "@/lib/cronograma";
 import { domingoDaSemana, type PlanoDeTreino } from "@/lib/treino";
 import { ordenarSessoes, planoVazio, problemasParaEnvio, validarPlanoDoEditor } from "@/lib/treinoEditor";
 import { planoEnduranceVazio, problemasParaEnvioEndurance, validarPlanoEndurance, type PlanoEndurance } from "@/lib/treinoEndurance";
+import { registrarAvisoDeTreino } from "./avisosTreino";
 import { obterPool } from "./banco";
 import { enfileirarAtualizacao } from "./notificacoes";
 import { podeAcompanharAluno, type ProfissionalDeTreino } from "./treinoAcesso";
@@ -226,6 +227,16 @@ export async function enviarAoAluno(profissional: ProfissionalDeTreino, programa
        returning id, versao, publicada_em`,
       [rascunho.patient_id, programaId, JSON.stringify(publicar), profissional.usuarioId, rascunho.titulo, rascunho.objetivo, dono.modalidade]
     );
+    // Aviso pelo WhatsApp desta versão (SPEC 08/12/2026): pendente até o
+    // profissional confirmar que enviou. O push ao aluno segue como antes.
+    await registrarAvisoDeTreino(cliente, {
+      patientId: rascunho.patient_id,
+      prescricaoId: publicada.rows[0].id,
+      programaId,
+      modalidade: dono.modalidade,
+      versao: publicada.rows[0].versao,
+      profissionalId: profissional.usuarioId,
+    });
     await cliente.query("commit");
     const versao = publicada.rows[0];
     await enfileirarAtualizacao("treino_novo", rascunho.patient_id, versao.id);
